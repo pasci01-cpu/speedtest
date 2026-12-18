@@ -45,7 +45,7 @@ Jede Messung endet, sobald **das Zeitlimit oder das Datenbudget** erreicht ist:
 | Unbegrenzt | nur Zeitlimit | ~8 MB | ~200 MB |
 
 Gekappt wird also nur bei schnellem Netz – dort, wo es langsam ist, läuft die Messung die volle Zeit.
-Dazu Intervall (15 s – 5 min) und optional ein **Tageslimit** (1–20 GB). Die App zeigt den tatsächlichen
+Dazu Intervall (15 s – 5 min, Standard **60 s**) und optional ein **Tageslimit** (1–20 GB). Die App zeigt den tatsächlichen
 Durchschnittsverbrauch der letzten Messungen an.
 
 - Download: Die Anlaufphase (erste Sekunde bzw. erste 20 % des Budgets) wird nicht gewertet.
@@ -56,8 +56,12 @@ Durchschnittsverbrauch der letzten Messungen an.
 - Funkloch = innerhalb des Timeouts kommt kein einziges Byte an.
 
 ## GPS-Genauigkeit
-Zeigt die App ± mehrere 100 m bis km und keine Geschwindigkeit, ist auf dem iPhone „Genauer Standort"
-aus: *Einstellungen → Datenschutz & Sicherheit → Ortungsdienste → Safari-Websites → Genauer Standort*.
+Vor jeder Messung holt die App eine frische Ortung. Zeigt sie ± mehrere 100 m bis km und keine
+Geschwindigkeit, ortet das iPhone über Mobilfunk statt GPS – typisch **im Zug** (Metallscheiben
+schirmen GPS ab) oder in Gebäuden. Tipps:
+- iPhone ans Fenster legen
+- WLAN nur im **Kontrollzentrum** ausschalten: trennt die Verbindung, WLAN-Ortung bleibt aktiv
+- Ohne GPS-Geschwindigkeit schätzt die App das Tempo aus den Positionen (Dashboard: „geschätzt")
 
 ## Technik
 - Reines HTML/JS, kein eigener Server: Daten lokal im Browser (`localStorage`), optional Kopie im privaten GitHub-Repo

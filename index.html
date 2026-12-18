@@ -66,9 +66,10 @@
   </div>
   <div id="pauseNote" class="hint" style="color:#fbbf24;margin-top:6px" hidden></div>
   <div id="gpsWarn" class="hint" style="color:#fca5a5;margin-top:6px" hidden>
-    📍 <b>GPS sehr ungenau (± über 500 m)</b> – wahrscheinlich ist „Genauer Standort" aus:
-    Einstellungen → Datenschutz &amp; Sicherheit → Ortungsdienste → Safari-Websites → „Genauer Standort" einschalten,
-    danach App schliessen und neu öffnen.
+    📍 <b>GPS sehr ungenau (± über 500 m)</b> – das iPhone ortet gerade über Mobilfunk statt GPS.
+    Typisch im Zug (Metallscheiben schirmen GPS ab) oder in Gebäuden. Tipps: iPhone ans Fenster legen;
+    WLAN nur im <i>Kontrollzentrum</i> ausschalten (trennt die Verbindung, WLAN-Ortung bleibt aber aktiv).
+    Falls es draussen auch so ist: „Genauer Standort" für Safari-Websites prüfen.
   </div>
   <details>
     <summary>Einstellungen, Cloud & Export</summary>
@@ -83,8 +84,8 @@
     <label>Intervall
       <select id="sInterval">
         <option value="15">alle 15 s</option>
-        <option value="30" selected>alle 30 s</option>
-        <option value="60">jede Minute</option>
+        <option value="30">alle 30 s</option>
+        <option value="60" selected>jede Minute</option>
         <option value="120">alle 2 min</option>
         <option value="300">alle 5 min</option>
       </select></label>
@@ -163,6 +164,8 @@ const settings = () => ({
   dist: +$('sDist').value || 0,
   timeout: Math.max(5, +$('sTimeout').value || 15) * 1000,
 });
+// einmalig: neues Standard-Intervall 60 s auch für bestehende Installationen übernehmen
+if (!localStorage.getItem('nm.migr60')) { localStorage.removeItem('nm2.sInterval'); localStorage.setItem('nm.migr60', '1'); }
 SETTINGS.forEach(id => {
   const def = $(id).value, v = localStorage.getItem('nm2.' + id);
   if (v !== null) { $(id).value = v; if ($(id).value === '') $(id).value = def; } // ungültige alte Werte ignorieren
@@ -349,6 +352,7 @@ async function runTest(force = false) {
     return;
   }
   busy = true;
+  const fixP = freshFix();   // läuft parallel zur Messung
   const p = {
     t: Date.now(),
     lat: pos?.lat ?? null, lon: pos?.lon ?? null, acc: pos?.acc ?? null, speed: pos?.speed ?? null,
@@ -374,7 +378,17 @@ async function runTest(force = false) {
     if (p.down == null) p.down = 0;
   }
   // Position am Ende der Messung, falls am Anfang noch kein GPS da war
-  if (p.lat == null && pos) Object.assign(p, { lat: pos.lat, lon: pos.lon, acc: pos.acc, speed: pos.speed });
+  const fix = await fixP;
+  // frische Ortung bevorzugen, ausser sie ist deutlich ungenauer als die bisherige
+  const best = fix && (p.lat == null || fix.acc <= p.acc * 1.5) ? fix : (p.lat == null ? pos : null);
+  if (best)
+    Object.assign(p, { lat: best.lat, lon: best.lon, acc: best.acc, speed: best.speed });
+  if (best?.ts) p.gpsAge = Math.round((Date.now() - best.ts) / 1000);   // Alter der Ortung in s
+  // Ohne GPS liefert iOS keine Geschwindigkeit → aus den letzten zwei Messpunkten schätzen
+  const prev = points[points.length - 1];
+  const samePos = prev && prev.lat === p.lat && prev.lon === p.lon && p.acc > 200; // grobe Ortung nicht aktualisiert
+  if (p.speed == null && !samePos && prev && prev.lat != null && p.lat != null && p.t - prev.t < 180000)
+    p.speedEst = distance(prev, p) / ((p.t - prev.t) / 1000);
   p.bytes += 20000; // Overhead Ping/Header grob
   points.push(p);
   try { localStorage.setItem(STORE_KEY, JSON.stringify(points)); }
@@ -403,17 +417,33 @@ function distance(a, b) {
   const h = Math.sin(dLat/2)**2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLon/2)**2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+// Frische Ortung direkt vor jeder Messung (statt nur auf watchPosition zu warten)
+function freshFix(ms = 5000) {
+  return new Promise(res => {
+    if (!navigator.geolocation) return res(null);
+    const t = setTimeout(() => res(null), ms + 500);
+    navigator.geolocation.getCurrentPosition(g => { clearTimeout(t); onPos(g); res(pos); },
+      () => { clearTimeout(t); res(null); }, { enableHighAccuracy: true, maximumAge: 0, timeout: ms });
+  });
+}
+function onPos(g) {
+  pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy, speed: g.coords.speed, ts: g.timestamp };
+  updateMe();
+}
 function startGeo() {
   if (!navigator.geolocation) { setStatus('Kein GPS verfügbar'); return; }
-  watchId = navigator.geolocation.watchPosition(g => {
-    pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy, speed: g.coords.speed };
+  watchId = navigator.geolocation.watchPosition(onPos, err => setStatus('GPS-Fehler: ' + err.message),
+    { enableHighAccuracy: true, maximumAge: 0 });
+}
+function updateMe() {
+  {
     const ll = [pos.lat, pos.lon];
     if (!meMarker) {
       meMarker = L.circleMarker(ll, { radius: 6, color: '#fff', weight: 2, fillColor: '#3b82f6', fillOpacity: 1 }).addTo(map);
       accCircle = L.circle(ll, { radius: pos.acc, color: '#3b82f6', weight: 1, fillOpacity: .1 }).addTo(map);
       map.setView(ll, 15);
     } else { meMarker.setLatLng(ll); accCircle.setLatLng(ll).setRadius(pos.acc); }
-  }, err => setStatus('GPS-Fehler: ' + err.message), { enableHighAccuracy: true, maximumAge: 5000 });
+  }
 }
 
 // ---------- Run control ----------

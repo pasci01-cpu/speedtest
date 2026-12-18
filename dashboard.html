@@ -189,7 +189,8 @@ function color(d, fail) {
   if (fail || d == null) return '#6b7280';
   return d < 1 ? '#dc2626' : d < 5 ? '#f97316' : d < 20 ? '#eab308' : d < 50 ? '#84cc16' : '#16a34a';
 }
-const moveCat = p => p.speed == null ? 'unbekannt' : p.speed*3.6 < 2 ? 'stehend' : p.speed*3.6 < 8 ? 'zu Fuss' : 'Fahrzeug';
+const spd = p => p.speed ?? p.speedEst ?? null;   // speedEst: aus Positionen geschätzt (ohne GPS)
+const moveCat = p => spd(p) == null ? 'unbekannt' : spd(p)*3.6 < 2 ? 'stehend' : spd(p)*3.6 < 8 ? 'zu Fuss' : 'Fahrzeug';
 
 // ---------- Filters ----------
 function filtered() {
@@ -240,7 +241,7 @@ function cells(pts, sizeM) {
 function popup(p) {
   return `<b>${new Date(p.t).toLocaleString('de-CH')}</b><br>` + (p.fail ? `❌ ${p.fail}<br>` : '') +
     `↓ ${fmt(p.down)} · ↑ ${fmt(p.up)} Mbit/s · ${fmt(p.ping,0)} ms<br>GPS ±${fmt(p.acc,0)} m` +
-    (p.speed != null ? ` · ${fmt(p.speed*3.6,0)} km/h` : '') + (p.dev ? `<br>Gerät: ${p.dev}` : '');
+    (spd(p) != null ? ` · ${fmt(spd(p)*3.6,0)} km/h${p.speed == null ? ' (geschätzt)' : ''}` : '') + (p.dev ? `<br>Gerät: ${p.dev}` : '');
 }
 function drawMap(pts) {
   layer.clearLayers();
