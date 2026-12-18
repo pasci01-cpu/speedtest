@@ -32,43 +32,32 @@ Das Dashboard am PC liest sie von dort – ohne Export.
 
 Der Token liegt nur lokal im Browser des jeweiligen Geräts.
 
-## Messmodi
-- **Genau (Standard):** 4 parallele Downloads für 6 s (erste Sekunde = TCP-Anlauf wird ignoriert),
-  danach 3 s Upload mit wachsender Paketgrösse. Entspricht dem Vorgehen üblicher Speedtests.
-  Funkloch = innerhalb des Timeouts kommt kein einziges Byte an.
-- **Sparsam:** eine Datei fester Grösse (250 KB–5 MB). Unterschätzt schnelle Verbindungen deutlich.
+## Messung & Datenbudget
+Gemessen wird wie bei üblichen Speedtests: 4 parallele Downloads (max. 6 s), danach Upload (max. 3 s).
+Jede Messung endet, sobald **das Zeitlimit oder das Datenbudget** erreicht ist:
 
-## Funktionen
-**Messen (`index.html`)**
-- Messung alle *x* Sekunden, optional nur nach *y* Metern Bewegung (spart Daten)
-- Timeouts / keine Verbindung werden als Funkloch (grau) gespeichert
-- Live-Karte, Anzeige des Datenverbrauchs, Export als CSV / GeoJSON
+| Budget | max. ↓ / ↑ pro Messung | bei 10 Mbit/s | bei 250 Mbit/s (5G) |
+|---|---|---|---|
+| Minimal | 2.5 MB / 0.5 MB | ~3 MB | 3 MB |
+| Wenig | 10 MB / 2 MB | ~8 MB | 12 MB |
+| **Mittel** (Standard) | 25 MB / 5 MB | ~8 MB | 30 MB |
+| Viel | 60 MB / 15 MB | ~8 MB | 75 MB |
+| Unbegrenzt | nur Zeitlimit | ~8 MB | ~200 MB |
 
-**Dashboard (`dashboard.html`)**
-- Kennzahlen: Median ↓/↑/Ping, schlechteste 10%, Anteil Ausfälle, Datenverbrauch
-- Karte als Raster (Median pro Zelle, 100 m – 1 km), Einzelpunkte oder nur Funklöcher
-- Diagramme: Verlauf, Verteilung, nach Tageszeit, nach Bewegung (stehend / zu Fuss / Fahrzeug)
-- Liste der schlechtesten Orte (antippen → Zoom)
-- Filter nach Zeitraum, GPS-Genauigkeit, Bewegung
-- Import von CSV/GeoJSON (z.B. um die Daten am Computer anzuschauen), Demo-Daten
+Gekappt wird also nur bei schnellem Netz – dort, wo es langsam ist, läuft die Messung die volle Zeit.
+Dazu Intervall (15 s – 5 min) und optional ein **Tageslimit** (1–20 GB). Die App zeigt den tatsächlichen
+Durchschnittsverbrauch der letzten Messungen an.
 
-**nPerf-Überlagerung (beide Karten, unten links)**
-- Wahlweise nPerf-Netzabdeckung (2G–5G) oder nPerf-Download-Geschwindigkeit
-  für **Salt**, **Sunrise** oder **Swisscom** über die eigene Karte legen
-- Deckkraft einstellbar, Auswahl wird gespeichert
-- Ideal zum Vergleich: Ist ein Funkloch bei allen nPerf-Nutzern auch so – oder nur bei mir?
-- Daten © nPerf, nur für den privaten Gebrauch (inoffizielle Einbindung der öffentlichen nPerf-Kacheln)
+- Download: Die Anlaufphase (erste Sekunde bzw. erste 20 % des Budgets) wird nicht gewertet.
+- Upload: Es zählen nur vom Server bestätigte Blöcke (Fortschrittsanzeigen sind wegen Puffern im
+  Betriebssystem unbrauchbar), Blockgrösse passt sich an, Latenz wird abgezogen.
+- Validiert gegen einen lokalen Testserver mit fixer Bandbreite (40/12 Mbit/s):
+  Download 40.0, Upload 12.3–12.8 (Minimal: ~15, d.h. Upload dort ca. 30 % zu hoch).
+- Funkloch = innerhalb des Timeouts kommt kein einziges Byte an.
 
-## Datenverbrauch
-Modus *Genau* (6 s ↓ / 3 s ↑, alle 30 s) – abhängig von der Geschwindigkeit:
-
-| Netz | pro Messung | pro Stunde |
-|---|---|---|
-| 10 / 3 Mbit/s | ~9 MB | ~1 GB |
-| 50 / 15 Mbit/s | ~43 MB | ~5 GB |
-| 150 / 40 Mbit/s | ~130 MB | ~15 GB |
-
-Modus *Sparsam*: 1 MB + 250 KB alle 60 s ≈ 75 MB/h.
+## GPS-Genauigkeit
+Zeigt die App ± mehrere 100 m bis km und keine Geschwindigkeit, ist auf dem iPhone „Genauer Standort"
+aus: *Einstellungen → Datenschutz & Sicherheit → Ortungsdienste → Safari-Websites → Genauer Standort*.
 
 ## Technik
 - Reines HTML/JS, kein eigener Server: Daten lokal im Browser (`localStorage`), optional Kopie im privaten GitHub-Repo

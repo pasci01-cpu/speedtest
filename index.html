@@ -39,6 +39,7 @@
   label { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:6px 0; }
   input, select { background:#111827; color:var(--fg); border:1px solid #374151; border-radius:6px;
     padding:6px; width:110px; font-size:14px; }
+  select { width:auto; max-width:62%; }
   input[type=checkbox] { width:auto; }
   .legend { background:rgba(17,24,39,.85); color:#fff; padding:6px 8px; border-radius:6px;
     font-size:12px; line-height:1.5; }
@@ -64,35 +65,46 @@
     <div><b id="kData">0 MB</b><span>Datenverbr.</span></div>
   </div>
   <div id="pauseNote" class="hint" style="color:#fbbf24;margin-top:6px" hidden></div>
+  <div id="gpsWarn" class="hint" style="color:#fca5a5;margin-top:6px" hidden>
+    📍 <b>GPS sehr ungenau (± über 500 m)</b> – wahrscheinlich ist „Genauer Standort" aus:
+    Einstellungen → Datenschutz &amp; Sicherheit → Ortungsdienste → Safari-Websites → „Genauer Standort" einschalten,
+    danach App schliessen und neu öffnen.
+  </div>
   <details>
     <summary>Einstellungen, Cloud & Export</summary>
-    <label>Messmodus
-      <select id="sMode">
-        <option value="time" selected>Genau (zeitbasiert, mehrere Verbindungen)</option>
-        <option value="fixed">Sparsam (feste Dateigrösse)</option>
+    <label>Datenbudget pro Messung
+      <select id="sBudget">
+        <option value="mini">Minimal – max. 3 MB</option>
+        <option value="low">Wenig – max. 12 MB</option>
+        <option value="mid" selected>Mittel – max. 30 MB</option>
+        <option value="high">Viel – max. 75 MB</option>
+        <option value="max">Unbegrenzt – nur Zeitlimit</option>
       </select></label>
-    <label>Intervall (Sekunden) <input id="sInterval" type="number" min="10" value="30"></label>
-    <div id="timeOpts">
-      <label>Download-Dauer (Sekunden) <input id="sDur" type="number" min="2" max="20" value="6"></label>
-      <label>Upload-Dauer (Sekunden, 0 = aus) <input id="sUpDur" type="number" min="0" max="20" value="3"></label>
+    <label>Intervall
+      <select id="sInterval">
+        <option value="15">alle 15 s</option>
+        <option value="30" selected>alle 30 s</option>
+        <option value="60">jede Minute</option>
+        <option value="120">alle 2 min</option>
+        <option value="300">alle 5 min</option>
+      </select></label>
+    <label>Tageslimit
+      <select id="sDayCap">
+        <option value="0" selected>keins</option>
+        <option value="1">1 GB</option>
+        <option value="2">2 GB</option>
+        <option value="5">5 GB</option>
+        <option value="10">10 GB</option>
+        <option value="20">20 GB</option>
+      </select></label>
+    <details style="margin:4px 0 6px">
+      <summary class="hint">Erweitert</summary>
+      <label>Max. Download-Dauer (Sekunden) <input id="sDur" type="number" min="2" max="20" value="6"></label>
+      <label>Max. Upload-Dauer (Sekunden, 0 = aus) <input id="sUpDur" type="number" min="0" max="20" value="3"></label>
       <label>Parallele Verbindungen <input id="sStreams" type="number" min="1" max="8" value="4"></label>
-    </div>
-    <div id="fixedOpts" hidden>
-      <label>Download-Grösse
-        <select id="sDown">
-          <option value="250000">250 KB</option>
-          <option value="1000000" selected>1 MB</option>
-          <option value="5000000">5 MB</option>
-        </select></label>
-      <label>Upload
-        <select id="sUp">
-          <option value="0">aus</option>
-          <option value="250000" selected>250 KB</option>
-          <option value="1000000">1 MB</option>
-        </select></label>
-    </div>
-    <label>Nur messen, wenn ≥ x Meter bewegt (0 = immer) <input id="sDist" type="number" min="0" value="0"></label>
-    <label>Timeout / Funkloch nach (Sekunden) <input id="sTimeout" type="number" min="5" value="15"></label>
+      <label>Nur messen, wenn ≥ x Meter bewegt (0 = immer) <input id="sDist" type="number" min="0" value="0"></label>
+      <label>Timeout / Funkloch nach (Sekunden) <input id="sTimeout" type="number" min="5" value="15"></label>
+    </details>
     <div class="hint" id="estimate"></div>
 
     <hr style="border:0;border-top:1px solid #374151;margin:10px 0">
@@ -110,6 +122,10 @@
     </div>
     <div class="hint">
       ⚠️ WLAN ausschalten – sonst misst du das WLAN, nicht Salt.<br>
+      📍 GPS ungenau (± mehrere 100 m)? Einstellungen → Datenschutz &amp; Sicherheit → Ortungsdienste →
+      Safari-Websites → „Beim Verwenden" + „Genauer Standort" an. Draussen/im Auto ist GPS viel genauer als drinnen.<br>
+      💡 Budget: Gekappt wird nur bei schnellem Netz. Wo es langsam ist (das Interessante), wird ohnehin wenig verbraucht,
+      und die Messung läuft die volle Zeit. „Minimal" misst den Upload etwas ungenauer.<br>
       iOS pausiert Web-Apps im Hintergrund und bei gesperrtem Bildschirm. App offen und Bildschirm an lassen
       (Tipp: Einstellungen → Anzeige &amp; Helligkeit → Automatische Sperre → Nie, iPhone am Ladekabel).
     </div>
@@ -127,20 +143,29 @@ let running = false, loopTimer = null, watchId = null, wakeLock = null, busy = f
 let pos = null, lastTestPos = null, lastTestTime = 0, meMarker = null, accCircle = null, hiddenAt = null;
 
 const $ = id => document.getElementById(id);
-const SETTINGS = ['sMode','sInterval','sDur','sUpDur','sStreams','sDown','sUp','sDist','sTimeout'];
+// Budget-Stufen: Obergrenze Download/Upload pro Messung (Bytes). Gemessen wird bis Zeitlimit ODER Budget erreicht.
+const BUDGETS = {
+  mini: { down: 2.5e6, up: 0.5e6 },
+  low:  { down: 10e6,  up: 2e6 },
+  mid:  { down: 25e6,  up: 5e6 },
+  high: { down: 60e6,  up: 15e6 },
+  max:  { down: Infinity, up: Infinity },
+};
+const SETTINGS = ['sBudget','sInterval','sDayCap','sDur','sUpDur','sStreams','sDist','sTimeout'];
 const settings = () => ({
-  mode: $('sMode').value,
-  interval: Math.max(10, +$('sInterval').value || 30) * 1000,
+  budget: $('sBudget').value,
+  cap: BUDGETS[$('sBudget').value] || BUDGETS.mid,
+  interval: (+$('sInterval').value || 30) * 1000,
+  dayCap: (+$('sDayCap').value || 0) * 1e9,
   dur: Math.min(20, Math.max(2, +$('sDur').value || 6)),
   upDur: Math.min(20, Math.max(0, +$('sUpDur').value || 0)),
   streams: Math.min(8, Math.max(1, +$('sStreams').value || 4)),
-  down: +$('sDown').value,
-  up: +$('sUp').value,
   dist: +$('sDist').value || 0,
   timeout: Math.max(5, +$('sTimeout').value || 15) * 1000,
 });
 SETTINGS.forEach(id => {
-  const v = localStorage.getItem('nm2.' + id); if (v !== null) $(id).value = v;
+  const def = $(id).value, v = localStorage.getItem('nm2.' + id);
+  if (v !== null) { $(id).value = v; if ($(id).value === '') $(id).value = def; } // ungültige alte Werte ignorieren
   $(id).addEventListener('change', () => { localStorage.setItem('nm2.' + id, $(id).value); updateEstimate(); });
 });
 
@@ -177,7 +202,7 @@ function addMarker(p) {
     (p.fail ? `❌ ${p.fail}<br>` : '') +
     `↓ ${fmt(p.down)} Mbit/s<br>↑ ${fmt(p.up)} Mbit/s<br>Ping ${fmt(p.ping,0)} ms<br>` +
     `GPS ±${fmt(p.acc,0)} m` + (p.speed != null ? `, ${fmt(p.speed*3.6,0)} km/h` : '') +
-    `<br>${fmt((p.bytes||0)/1e6)} MB übertragen` + (p.mode === 'time' ? ` (${p.dur}s, ${p.streams}×)` : '')
+    `<br>${fmt((p.bytes||0)/1e6)} MB übertragen` + (p.budget ? ` (Budget: ${p.budget})` : '')
   ).addTo(layer);
 }
 function redraw() {
@@ -196,17 +221,23 @@ function updateStats() {
   const bytes = points.reduce((s,p) => s + (p.bytes || 0), 0);
   $('kData').textContent = bytes > 1e9 ? (bytes/1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(bytes > 1e8 ? 0 : 1) + ' MB';
 }
+const dayKey = t => new Date(t).toDateString();
+const bytesToday = () => points.filter(p => dayKey(p.t) === dayKey(Date.now())).reduce((a, p) => a + (p.bytes || 0), 0);
+const mb = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(b >= 1e8 ? 0 : 1) + ' MB';
 function updateEstimate() {
-  const s = settings();
-  $('timeOpts').hidden = s.mode !== 'time'; $('fixedOpts').hidden = s.mode !== 'fixed';
-  const perH = 3600000 / s.interval;
-  if (s.mode === 'fixed') {
-    $('estimate').textContent = `≈ ${((s.down + s.up + 20000) * perH / 1e6).toFixed(0)} MB pro Stunde.`;
-  } else {
-    const at = (dn, up) => (dn / 8 * s.dur + up / 8 * s.upDur) * perH / 1e3; // GB/h
-    $('estimate').textContent = `Verbrauch hängt vom Netz ab: bei 20 Mbit/s ≈ ${at(20, 5).toFixed(1)} GB/h, ` +
-      `bei 100 Mbit/s ≈ ${at(100, 25).toFixed(1)} GB/h. Eine Messung dauert ca. ${s.dur + s.upDur + 1} s.`;
-  }
+  const s = settings(), perH = 3600000 / s.interval;
+  // Verbrauch = min(Budget, Geschwindigkeit × Dauer)
+  const per = (dn, up) => Math.min(s.cap.down, dn / 8 * 1e6 * s.dur) + (s.upDur ? Math.min(s.cap.up, up / 8 * 1e6 * s.upDur) : 0);
+  const line = (label, dn, up) => `${label}: ~${mb(per(dn, up))}/Messung, ~${mb(per(dn, up) * perH)}/h`;
+  const recent = points.filter(p => p.budget === s.budget).slice(-10);
+  const avg = recent.length ? recent.reduce((a, p) => a + (p.bytes || 0), 0) / recent.length : null;
+  $('estimate').innerHTML = [
+    line('Langsames Netz (10/2 Mbit/s)', 10, 2),
+    line('Mittel (50/15)', 50, 15),
+    line('Schnelles 5G (250/40)', 250, 40),
+    avg != null ? `<b>Tatsächlich (letzte ${recent.length}): Ø ${mb(avg)}/Messung ≈ ${mb(avg * perH)}/h</b>` : null,
+    `Heute verbraucht: ${mb(bytesToday())}` + (s.dayCap ? ` von ${mb(s.dayCap)}` : ''),
+  ].filter(Boolean).join('<br>');
 }
 
 // ---------- Speed test ----------
@@ -228,44 +259,21 @@ async function measurePing(signal) {
   return times[Math.floor(times.length/2)];
 }
 
-// Sparsam: eine Datei fester Grösse
-async function measureDownFixed(bytes, signal) {
-  const r = await fetch(`${CF}/__down?bytes=${bytes}&r=${Math.random()}`, { cache: 'no-store', signal });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const reader = r.body.getReader();
-  let got = 0, t0 = null;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (t0 === null) t0 = performance.now();
-    got += value.length;
-  }
-  const dt = (performance.now() - t0) / 1000;
-  return { mbps: got * 8 / Math.max(dt, 0.001) / 1e6, bytes: got };
-}
-async function measureUpFixed(bytes, signal) {
-  const body = new Uint8Array(bytes);
-  crypto.getRandomValues(body.subarray(0, Math.min(bytes, 65536)));
-  const t0 = performance.now();
-  const r = await fetch(`${CF}/__up?r=${Math.random()}`, { method: 'POST', body, cache: 'no-store', signal });
-  await r.text();
-  const dt = (performance.now() - t0) / 1000;
-  return { mbps: bytes * 8 / Math.max(dt, 0.001) / 1e6, bytes };
-}
-
-// Genau: mehrere parallele Downloads für eine feste Zeit; die erste Sekunde (TCP-Anlauf) wird ignoriert.
-async function measureDownTimed(dur, streams, timeout) {
+// Mehrere parallele Downloads, bis Zeitlimit ODER Datenbudget erreicht ist.
+// Der TCP-Anlauf (erste Sekunde bzw. erste 20 % des Budgets) wird nicht gewertet.
+async function measureDownTimed(dur, streams, timeout, maxBytes = Infinity) {
   const ctl = new AbortController();
-  const t0 = performance.now(), end = t0 + dur * 1000, warmMs = dur >= 4 ? 1000 : 0;
-  let total = 0, warmBytes = 0, first = null, last = null;
-  // Wenn bis Timeout gar nichts ankommt → Funkloch; sonst nach "dur" Sekunden ab erstem Byte stoppen
+  const t0 = performance.now(), warmMs = dur >= 4 ? 1000 : 300;
+  const warmBytes = isFinite(maxBytes) ? maxBytes * 0.2 : Infinity;
+  const chunk = Math.round(Math.min(25e6, Math.max(0.5e6, isFinite(maxBytes) ? maxBytes / streams : 25e6)));
+  let total = 0, first = null, last = null, warmT = null, warmTotal = 0;
   const guard = setInterval(() => {
     const n = performance.now();
     if ((first === null && n - t0 > timeout) || (first !== null && n - first > dur * 1000)) ctl.abort();
-  }, 100);
+  }, 50);
   async function worker() {
-    for (;;) {
-      const r = await fetch(`${CF}/__down?bytes=25000000&r=${Math.random()}`, { cache: 'no-store', signal: ctl.signal });
+    while (total < maxBytes) {
+      const r = await fetch(`${CF}/__down?bytes=${chunk}&r=${Math.random()}`, { cache: 'no-store', signal: ctl.signal });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const rd = r.body.getReader();
       for (;;) {
@@ -274,7 +282,8 @@ async function measureDownTimed(dur, streams, timeout) {
         const n = performance.now();
         if (first === null) first = n;
         total += value.length; last = n;
-        if (n - first < warmMs) warmBytes += value.length;
+        if (warmT === null && (n - first >= warmMs || total >= warmBytes)) { warmT = n; warmTotal = total; }
+        if (total >= maxBytes) { ctl.abort(); break; }
       }
     }
   }
@@ -284,35 +293,47 @@ async function measureDownTimed(dur, streams, timeout) {
     const err = res.find(r => r.reason && r.reason.name !== 'AbortError');
     throw err ? err.reason : new Error('Timeout');
   }
-  const win = (last - first - warmMs) / 1000;
-  const mbps = win >= 1 ? (total - warmBytes) * 8 / win / 1e6 : total * 8 / Math.max((last - first) / 1000, 0.05) / 1e6;
+  const win = warmT !== null ? (last - warmT) / 1000 : 0;
+  const mbps = win >= 0.3 ? (total - warmTotal) * 8 / win / 1e6
+                          : total * 8 / Math.max((last - first) / 1000, 0.05) / 1e6;
   return { mbps, bytes: total };
 }
-async function measureUpTimed(dur, streams, timeout) {
+// Upload: Es zählen nur Blöcke, deren Empfang der Server bestätigt hat (Fortschritts-Events
+// sind unbrauchbar, weil das Betriebssystem die ersten MB sofort puffert). Blockgrösse wächst
+// mit der Geschwindigkeit. Rate = bestätigte Bytes / Gesamtzeit, abzüglich Latenz pro Block.
+async function measureUpTimed(dur, streams, timeout, maxBytes = Infinity, rttMs = 0) {
   const ctl = new AbortController();
-  const MAX = 4000000, buf = new Uint8Array(MAX);
+  const MAX = 8e6, buf = new Uint8Array(MAX);
   for (let i = 0; i < MAX; i += 65536) crypto.getRandomValues(buf.subarray(i, Math.min(MAX, i + 65536)));
   const t0 = performance.now(), end = t0 + dur * 1000;
-  let total = 0, last = null;
-  const guard = setInterval(() => {
-    const n = performance.now();
-    if ((n >= end && total > 0) || n - t0 > timeout) ctl.abort();
-  }, 100);
+  let total = 0, inflight = 0, blocks = 0, last = null;
+  // Nach Ablauf von "dur" startet kein neuer Block mehr, laufende dürfen fertig werden
+  // (sonst belegen sie die Leitung, ohne gezählt zu werden → zu tiefe Werte).
+  // Harter Abbruch erst beim Timeout.
+  const hard = Math.max(timeout, dur * 1000 + 5000);
+  const guard = setInterval(() => { if (performance.now() - t0 > hard) ctl.abort(); }, 50);
   async function worker() {
-    let size = 250000;
+    // kleines Budget: in einem Block senden (kleine Blöcke messen v.a. Latenz); sonst klein starten
+    let size = isFinite(maxBytes) ? Math.min(maxBytes / streams, 1e6) : 256e3;
     for (;;) {
+      const send = Math.round(Math.min(size, MAX, maxBytes - total - inflight)); // Budget inkl. laufender Uploads
+      if (send < 20e3 || performance.now() >= end) break;
+      inflight += send;
       const ts = performance.now();
-      const r = await fetch(`${CF}/__up?r=${Math.random()}`, { method: 'POST', body: buf.subarray(0, size), cache: 'no-store', signal: ctl.signal });
-      await r.text();
+      try {
+        const r = await fetch(`${CF}/__up?r=${Math.random()}`, { method: 'POST', body: buf.subarray(0, send), cache: 'no-store', signal: ctl.signal });
+        await r.text();
+      } finally { inflight -= send; }
       const te = performance.now();
-      total += size; last = te;
-      if (te - ts < 700 && size < MAX) size = Math.min(MAX, size * 2); // bei schnellem Netz grössere Pakete
+      total += send; blocks++; last = te;
+      if (te - ts < 800) size = size * 2;               // schnelles Netz → grössere Blöcke
     }
   }
   await Promise.allSettled(Array.from({ length: streams }, worker));
   clearInterval(guard);
   if (total === 0) throw new Error('Upload-Timeout');
-  return { mbps: total * 8 / Math.max((last - t0) / 1000, 0.05) / 1e6, bytes: total };
+  const wall = last - t0, idle = rttMs * blocks / streams;  // Wartezeit auf Server-Bestätigungen
+  return { mbps: total * 8 / (Math.max(wall - idle, wall * 0.5) / 1000) / 1e6, bytes: total };
 }
 
 async function runTest(force = false) {
@@ -323,28 +344,29 @@ async function runTest(force = false) {
     setStatus(`Übersprungen – weniger als ${s.dist} m bewegt.`);
     return;
   }
+  if (s.dayCap && bytesToday() >= s.dayCap) {
+    setStatus(`⏸ Tageslimit ${mb(s.dayCap)} erreicht – keine weiteren Messungen heute.`);
+    return;
+  }
   busy = true;
   const p = {
     t: Date.now(),
     lat: pos?.lat ?? null, lon: pos?.lon ?? null, acc: pos?.acc ?? null, speed: pos?.speed ?? null,
-    ping: null, down: null, up: null, bytes: 0, fail: null, mode: s.mode,
-    ...(s.mode === 'time' ? { dur: s.dur, streams: s.streams } : {}),
+    ping: null, down: null, up: null, bytes: 0, fail: null, mode: 'time', budget: s.budget,
+    dur: s.dur, streams: s.streams,
   };
   try {
     if (!navigator.onLine) throw new Error('offline');
     setStatus('Messe Ping…');
     p.ping = await withTimeout(s.timeout, measurePing);
     setStatus('Messe Download…');
-    const d = s.mode === 'time'
-      ? await measureDownTimed(s.dur, s.streams, s.timeout)
-      : await withTimeout(s.timeout, sig => measureDownFixed(s.down, sig));
+    const d = await measureDownTimed(s.dur, s.streams, s.timeout, s.cap.down);
     p.down = d.mbps; p.bytes += d.bytes;
-    const upOn = s.mode === 'time' ? s.upDur > 0 : s.up > 0;
-    if (upOn) {
+    if (s.upDur > 0) {
       setStatus('Messe Upload…');
-      const u = s.mode === 'time'
-        ? await measureUpTimed(s.upDur, Math.min(s.streams, 3), s.timeout)
-        : await withTimeout(s.timeout, sig => measureUpFixed(s.up, sig));
+      // kleine Budgets: weniger Verbindungen → grössere Blöcke → weniger Latenz-Anteil
+      const upStreams = s.budget === 'mini' ? 1 : s.budget === 'low' ? 2 : Math.min(s.streams, 3);
+      const u = await measureUpTimed(s.upDur, upStreams, s.timeout, s.cap.up, p.ping || 0);
       p.up = u.mbps; p.bytes += u.bytes;
     }
   } catch (e) {
@@ -357,15 +379,20 @@ async function runTest(force = false) {
   points.push(p);
   try { localStorage.setItem(STORE_KEY, JSON.stringify(points)); }
   catch { setStatus('⚠️ Speicher voll – bitte exportieren & löschen'); }
-  addMarker(p); updateStats();
+  addMarker(p); updateStats(); updateEstimate();
   lastTestPos = pos; lastTestTime = Date.now();
   $('last').textContent = p.fail && !p.down
     ? `❌ ${p.fail}`
     : `↓ ${fmt(p.down)}  ↑ ${fmt(p.up)} Mbit/s · ${fmt(p.ping,0)} ms`;
   $('last').style.color = color(p);
   setStatus(`Letzte Messung ${new Date(p.t).toLocaleTimeString('de-CH')}` +
-    (p.lat == null ? ' (ohne GPS!)' : ` · GPS ±${fmt(p.acc,0)} m`));
+    (p.lat == null ? ' (ohne GPS!)' : ` · GPS ±${fmt(p.acc,0)} m` + (p.acc > 100 ? ' ⚠️ ungenau' : '')));
   busy = false;
+  // iOS "Genauer Standort" aus? → Genauigkeit dauerhaft im km-Bereich, keine Geschwindigkeit
+  const recent = points.slice(-3);
+  if (recent.length === 3 && recent.every(q => q.acc > 500)) {
+    $('gpsWarn').hidden = false;
+  } else if (p.acc != null && p.acc < 100) $('gpsWarn').hidden = true;
   doSync();
 }
 
@@ -479,7 +506,7 @@ function download(name, text, type) {
   a.download = name; a.click();
 }
 $('btnCsv').onclick = () => {
-  const cols = ['t','lat','lon','acc','speed','ping','down','up','bytes','mode','fail'];
+  const cols = ['t','lat','lon','acc','speed','ping','down','up','bytes','budget','fail'];
   const rows = points.map(p => cols.map(c => c === 't' ? new Date(p.t).toISOString() : (p[c] ?? '')).join(','));
   download('netzmesser.csv', [cols.join(','), ...rows].join('\n'), 'text/csv');
 };

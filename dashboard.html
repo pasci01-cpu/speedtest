@@ -67,10 +67,11 @@
   </select>
   GPS-Genauigkeit
   <select id="fAcc">
-    <option value="1e9">alle</option>
+    <option value="1e9" selected>alle</option>
     <option value="50">≤ 50 m</option>
-    <option value="100" selected>≤ 100 m</option>
+    <option value="100">≤ 100 m</option>
     <option value="500">≤ 500 m</option>
+    <option value="1000">≤ 1 km</option>
   </select>
   Bewegung
   <select id="fMove">
@@ -90,6 +91,7 @@
   <span class="hint" id="src"></span>
 </div>
 
+<div id="hiddenMsg" class="card hint" style="color:#fbbf24" hidden></div>
 <div id="emptyMsg" class="card empty" hidden>
   Noch keine Messungen vorhanden.<br>
   Starte unter <a href="index.html" style="color:#60a5fa">📡 Messen</a> eine Messung, importiere eine CSV/GeoJSON-Datei
@@ -106,6 +108,7 @@
     <div><b id="kFail">–</b><span>ohne Verbindung</span></div>
     <div><b id="kBad">–</b><span>&lt; 1 Mbit/s</span></div>
     <div><b id="kData">–</b><span>Datenverbrauch</span></div>
+    <div><b id="kPer">–</b><span>Ø pro Messung</span></div>
   </div></div>
 
   <div class="card">
@@ -323,6 +326,7 @@ function drawKpis(pts) {
   $('kBad').textContent = pct(pts.filter(p => isFail(p) || p.down < 1).length);
   const b = pts.reduce((s,p) => s + (+p.bytes || 0), 0);
   $('kData').textContent = b > 1e9 ? fmt(b/1e9,2)+' GB' : fmt(b/1e6,0)+' MB';
+  $('kPer').textContent = pts.length ? fmt(b / pts.length / 1e6, 1) + ' MB' : '–';
 }
 function drawWorst(pts) {
   const cs = cells(pts.filter(p => p.lat != null), +$('cell').value).filter(c => c.n >= 2)
@@ -354,13 +358,30 @@ function render() {
   rebuild();
   const pts = filtered();
   $('src').textContent = `${srcLabel} → ${pts.length} von ${all.length} angezeigt`;
+  const accMax = +$('fAcc').value, hiddenAcc = all.filter(p => p.lat != null && p.acc != null && p.acc > accMax).length;
+  const inaccurate = pts.filter(p => p.acc > 100).length;
+  $('hiddenMsg').hidden = !(all.length && (pts.length < all.length || inaccurate));
+  $('hiddenMsg').innerHTML = [
+    pts.length < all.length ? `⚠️ ${all.length - pts.length} Messungen durch Filter ausgeblendet` +
+      (hiddenAcc ? ` (davon ${hiddenAcc} wegen GPS-Genauigkeit)` : '') +
+      ` – <a href="#" id="resetF" style="color:#60a5fa">Filter zurücksetzen</a>` : null,
+    inaccurate ? `📍 ${inaccurate} Messungen mit ungenauem GPS (> ±100 m). Auf dem iPhone prüfen: Einstellungen → ` +
+      `Datenschutz &amp; Sicherheit → Ortungsdienste → Safari-Websites → „Genauer Standort" an.` : null,
+  ].filter(Boolean).join('<br>');
+  const rf = document.getElementById('resetF');
+  if (rf) rf.onclick = e => { e.preventDefault(); $('fRange').value = 'all'; $('fAcc').value = '1e9'; $('fMove').value = 'all';
+    ['fRange','fAcc','fMove'].forEach(id => localStorage.setItem('nm.dash.' + id, $(id).value)); render(); };
   const empty = all.length === 0;
   $('emptyMsg').hidden = !empty; $('content').style.display = empty ? 'none' : '';
   if (empty) return;
   map.invalidateSize();
   drawKpis(pts); drawMap(pts); drawCharts(pts); drawWorst(pts); drawRecent(pts);
 }
-['fRange','fAcc','fMove','cell'].forEach(id => $(id).onchange = render);
+['fRange','fAcc','fMove','cell'].forEach(id => {
+  const v = localStorage.getItem('nm.dash.' + id), def = $(id).value;
+  if (v !== null) { $(id).value = v; if ($(id).value === '') $(id).value = def; }
+  $(id).onchange = () => { localStorage.setItem('nm.dash.' + id, $(id).value); render(); };
+});
 
 // ---------- Cloud ----------
 $('fSrc').value = localStorage.getItem('nm.dashSrc') || (NmSync.enabled() ? 'both' : 'local');
