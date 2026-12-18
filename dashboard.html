@@ -13,22 +13,29 @@
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <script>
-// Update-Check: iOS (v.a. Home-Bildschirm-Apps) hält alte Versionen lange im Cache.
-// Ist eine neuere Version online, einmalig mit neuer URL laden (umgeht den Cache).
-const APP_VERSION = '20261218-1347';
-fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
-  if (j.v && j.v !== APP_VERSION && !sessionStorage.getItem('nm.upd.' + j.v)) {
-    sessionStorage.setItem('nm.upd.' + j.v, '1');
-    location.replace(location.pathname + '?v=' + j.v + location.hash);
-  }
-}).catch(() => {});
+// Update-Check: iOS hält Home-Bildschirm-Apps im Speicher und im Cache – beim Zurückkehren
+// läuft sonst die alte Seite einfach weiter. Darum beim Start UND bei jeder Rückkehr prüfen;
+// ist eine neuere Version online, einmalig mit neuer URL laden (umgeht den Cache).
+const APP_VERSION = '20261218-1410';
+function checkUpdate() {
+  if (window.nmRunning) return;                       // laufende Messung nie unterbrechen
+  fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
+    if (j.v && j.v !== APP_VERSION && !sessionStorage.getItem('nm.upd.' + j.v)) {
+      sessionStorage.setItem('nm.upd.' + j.v, '1');
+      location.replace(location.pathname + '?v=' + j.v + location.hash);
+    }
+  }).catch(() => {});
+}
+checkUpdate();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+window.addEventListener('pageshow', e => { if (e.persisted) checkUpdate(); });
 </script>
 <title>Netzmesser – Dashboard</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="nperf.js?v=20261218-1347"></script>
-<script src="sync.js?v=20261218-1347"></script>
-<script src="trips.js?v=20261218-1347"></script>
+<script src="nperf.js?v=20261218-1410"></script>
+<script src="sync.js?v=20261218-1410"></script>
+<script src="trips.js?v=20261218-1410"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root { --bg:#0b1220; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
@@ -333,7 +340,9 @@ fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).t
   </div>
 </div>
 
+<div class="hint" id="appVer" style="text-align:center;margin:18px 0 4px"></div>
 <script>
+document.getElementById('appVer').textContent = 'Netzmesser · Version ' + APP_VERSION;
 const STORE_KEY = 'netzmesser.v1';
 const $ = id => document.getElementById(id);
 let localPts = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
