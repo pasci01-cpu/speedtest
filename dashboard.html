@@ -11,6 +11,7 @@
 <title>Netzmesser – Dashboard</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="nperf.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root { --bg:#0b1220; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
@@ -182,6 +183,7 @@ legend.onAdd = () => { const d = L.DomUtil.create('div','legend');
   d.innerHTML = [['#6b7280','keine Verbindung'],['#dc2626','< 1 Mbit/s'],['#f97316','1–5'],['#eab308','5–20'],['#84cc16','20–50'],['#16a34a','> 50']]
     .map(([c,t]) => `<div><span class="dot" style="background:${c}"></span>${t}</div>`).join(''); return d; };
 legend.addTo(map);
+addNperfOverlay(map);
 let fitted = false;
 
 function cells(pts, sizeM) {

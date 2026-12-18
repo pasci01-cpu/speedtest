@@ -12,6 +12,7 @@
 <title>Netzmesser</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="nperf.js"></script>
 <style>
   :root { --bg:#111827; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
   * { box-sizing: border-box; }
@@ -133,6 +134,7 @@ legend.onAdd = () => {
   return d;
 };
 legend.addTo(map);
+addNperfOverlay(map);
 
 function color(p) {
   if (p.fail || p.down == null) return '#6b7280';

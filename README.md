@@ -30,6 +30,13 @@ So sieht man auf einer Karte, wo das Netz (z.B. spusu / Salt) gut oder schlecht 
 - Filter nach Zeitraum, GPS-Genauigkeit, Bewegung
 - Import von CSV/GeoJSON (z.B. um die Daten am Computer anzuschauen), Demo-Daten
 
+**nPerf-Überlagerung (beide Karten, unten links)**
+- Wahlweise nPerf-Netzabdeckung (2G–5G) oder nPerf-Download-Geschwindigkeit
+  für **Salt**, **Sunrise** oder **Swisscom** über die eigene Karte legen
+- Deckkraft einstellbar, Auswahl wird gespeichert
+- Ideal zum Vergleich: Ist ein Funkloch bei allen nPerf-Nutzern auch so – oder nur bei mir?
+- Daten © nPerf, nur für den privaten Gebrauch (inoffizielle Einbindung der öffentlichen nPerf-Kacheln)
+
 ## Datenverbrauch
 | Download-Grösse | Intervall | ca. pro Stunde |
 |---|---|---|
@@ -40,5 +47,5 @@ So sieht man auf einer Karte, wo das Netz (z.B. spusu / Salt) gut oder schlecht 
 ## Technik
 - Reines HTML/JS, kein Server: Daten bleiben lokal im Browser (`localStorage`) auf dem Gerät
 - Messserver: Cloudflare Speedtest (`speed.cloudflare.com`)
-- Karte: Leaflet + OpenStreetMap, Diagramme: Chart.js
+- Karte: Leaflet + OpenStreetMap (+ optional nPerf-Kacheln), Diagramme: Chart.js
 - Download-Rate wird ab dem ersten empfangenen Byte gemessen (Latenz ist separat im Ping)
