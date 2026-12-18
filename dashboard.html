@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="nperf.js"></script>
+<script src="sync.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root { --bg:#0b1220; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
@@ -78,13 +79,21 @@
     <option value="walk">zu Fuss (2–8)</option>
     <option value="drive">Fahrzeug (&gt; 8)</option>
   </select>
+  Quelle
+  <select id="fSrc">
+    <option value="both">Cloud + dieses Gerät</option>
+    <option value="cloud">nur Cloud</option>
+    <option value="local">nur dieses Gerät</option>
+  </select>
+  <label style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="fLive" style="width:auto"> live (jede Minute)</label>
+  <button id="cloudCfg">☁️ Cloud-Token</button>
   <span class="hint" id="src"></span>
 </div>
 
 <div id="emptyMsg" class="card empty" hidden>
   Noch keine Messungen vorhanden.<br>
   Starte unter <a href="index.html" style="color:#60a5fa">📡 Messen</a> eine Messung, importiere eine CSV/GeoJSON-Datei
-  oder lade Demo-Daten.
+  lade Demo-Daten oder hinterlege oben unter „☁️ Cloud-Token" den Token, um die Daten vom iPhone zu sehen.
 </div>
 
 <div id="content">
@@ -141,8 +150,28 @@
 <script>
 const STORE_KEY = 'netzmesser.v1';
 const $ = id => document.getElementById(id);
-let all = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-let srcLabel = 'Daten dieses Geräts';
+let localPts = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+let cloudPts = [], importPts = [], demo = null, all = [];
+let srcLabel = '', cloudMsg = '';
+function rebuild() {
+  if (demo) { all = demo; srcLabel = 'DEMO-Daten (nicht gespeichert)'; return; }
+  const src = $('fSrc').value, m = new Map();
+  if (src !== 'cloud') localPts.forEach(p => m.set(p.t, p));
+  if (src !== 'local') cloudPts.forEach(p => m.set(p.t, p));
+  importPts.forEach(p => m.set(p.t, p));
+  all = [...m.values()].filter(p => !isNaN(p.t));
+  srcLabel = [src !== 'cloud' ? `Gerät ${localPts.length}` : null,
+    src !== 'local' ? `Cloud ${cloudPts.length}${cloudMsg ? ' (' + cloudMsg + ')' : ''}` : null,
+    importPts.length ? `Import ${importPts.length}` : null].filter(Boolean).join(' · ');
+}
+async function loadCloud() {
+  if (!NmSync.enabled()) { cloudMsg = 'kein Token'; return; }
+  cloudMsg = 'lädt…'; rebuild(); $('src').textContent = srcLabel;
+  try {
+    cloudPts = await NmSync.pull();
+    cloudMsg = 'Stand ' + new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+  } catch (e) { cloudMsg = '❌ ' + e.message; }
+}
 let mode = 'grid';
 const charts = {};
 
@@ -208,7 +237,7 @@ function cells(pts, sizeM) {
 function popup(p) {
   return `<b>${new Date(p.t).toLocaleString('de-CH')}</b><br>` + (p.fail ? `❌ ${p.fail}<br>` : '') +
     `↓ ${fmt(p.down)} · ↑ ${fmt(p.up)} Mbit/s · ${fmt(p.ping,0)} ms<br>GPS ±${fmt(p.acc,0)} m` +
-    (p.speed != null ? ` · ${fmt(p.speed*3.6,0)} km/h` : '');
+    (p.speed != null ? ` · ${fmt(p.speed*3.6,0)} km/h` : '') + (p.dev ? `<br>Gerät: ${p.dev}` : '');
 }
 function drawMap(pts) {
   layer.clearLayers();
@@ -322,8 +351,9 @@ function drawRecent(pts) {
 }
 
 function render() {
+  rebuild();
   const pts = filtered();
-  $('src').textContent = `${srcLabel} · ${pts.length} von ${all.length}`;
+  $('src').textContent = `${srcLabel} → ${pts.length} von ${all.length} angezeigt`;
   const empty = all.length === 0;
   $('emptyMsg').hidden = !empty; $('content').style.display = empty ? 'none' : '';
   if (empty) return;
@@ -331,6 +361,31 @@ function render() {
   drawKpis(pts); drawMap(pts); drawCharts(pts); drawWorst(pts); drawRecent(pts);
 }
 ['fRange','fAcc','fMove','cell'].forEach(id => $(id).onchange = render);
+
+// ---------- Cloud ----------
+$('fSrc').value = localStorage.getItem('nm.dashSrc') || (NmSync.enabled() ? 'both' : 'local');
+$('fSrc').onchange = () => { localStorage.setItem('nm.dashSrc', $('fSrc').value); fitted = false; render(); };
+$('cloudCfg').onclick = async () => {
+  const t = prompt('GitHub-Token für das private Daten-Repo (pasci01-cpu/speedtest-data).\nLeer lassen zum Entfernen.', NmSync.get().token);
+  if (t === null) return;
+  NmSync.set({ token: t.trim() });
+  if (NmSync.enabled() && $('fSrc').value === 'local') { $('fSrc').value = 'both'; localStorage.setItem('nm.dashSrc', 'both'); }
+  if (!NmSync.enabled()) cloudPts = [];
+  await loadCloud(); fitted = false; render();
+};
+let liveTimer = null;
+$('fLive').checked = localStorage.getItem('nm.dashLive') === '1';
+function setLive() {
+  clearInterval(liveTimer);
+  localStorage.setItem('nm.dashLive', $('fLive').checked ? '1' : '0');
+  if ($('fLive').checked) liveTimer = setInterval(async () => {
+    localPts = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+    if ($('fSrc').value !== 'local') await loadCloud();
+    render();
+  }, 60000);
+}
+$('fLive').onchange = setLive;
+setLive();
 
 // ---------- Import ----------
 function parseCsv(text) {
@@ -356,12 +411,13 @@ $('file').onchange = async e => {
     const txt = await f.text();
     imported.push(...(f.name.endsWith('.csv') ? parseCsv(txt) : parseGeo(txt)));
   }
-  // Duplikate (gleicher Zeitstempel) zusammenführen
-  const m = new Map(all.map(p => [p.t, p])); imported.forEach(p => m.set(p.t, p));
-  all = [...m.values()].filter(p => !isNaN(p.t));
-  if (confirm(`${imported.length} Messungen importiert. Auch auf diesem Gerät dauerhaft speichern?`))
-    localStorage.setItem(STORE_KEY, JSON.stringify(all));
-  srcLabel = 'inkl. Import'; fitted = false; render();
+  demo = null;
+  if (confirm(`${imported.length} Messungen importiert. Auch auf diesem Gerät dauerhaft speichern?`)) {
+    const m = new Map(localPts.map(p => [p.t, p])); imported.forEach(p => m.set(p.t, p));
+    localPts = [...m.values()].filter(p => !isNaN(p.t)).sort((a, b) => a.t - b.t);
+    localStorage.setItem(STORE_KEY, JSON.stringify(localPts));
+  } else importPts.push(...imported);
+  fitted = false; render();
 };
 
 // ---------- Demo ----------
@@ -379,10 +435,11 @@ $('demo').onclick = () => {
       ping: fail ? null : 25 + Math.random()*(hole?300:40), down, up: fail ? null : down * (0.2 + Math.random()*0.3),
       bytes: 1270000, fail });
   }
-  all = pts; srcLabel = 'DEMO-Daten (nicht gespeichert)'; fitted = false; render();
+  demo = pts; fitted = false; render();
 };
 
 render();
+if (NmSync.enabled() && $('fSrc').value !== 'local') loadCloud().then(() => { fitted = false; render(); });
 </script>
 </body>
 </html>

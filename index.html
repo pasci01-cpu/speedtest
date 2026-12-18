@@ -63,25 +63,45 @@
     <div><b id="kBad">0%</b><span>schlecht/aus</span></div>
     <div><b id="kData">0 MB</b><span>Datenverbr.</span></div>
   </div>
+  <div id="pauseNote" class="hint" style="color:#fbbf24;margin-top:6px" hidden></div>
   <details>
-    <summary>Einstellungen & Export</summary>
-    <label>Intervall (Sekunden) <input id="sInterval" type="number" min="10" value="60"></label>
-    <label>Download-Grösse
-      <select id="sDown">
-        <option value="250000">250 KB (sparsam)</option>
-        <option value="1000000" selected>1 MB</option>
-        <option value="5000000">5 MB (genauer)</option>
-        <option value="10000000">10 MB</option>
+    <summary>Einstellungen, Cloud & Export</summary>
+    <label>Messmodus
+      <select id="sMode">
+        <option value="time" selected>Genau (zeitbasiert, mehrere Verbindungen)</option>
+        <option value="fixed">Sparsam (feste Dateigrösse)</option>
       </select></label>
-    <label>Upload messen
-      <select id="sUp">
-        <option value="0">aus</option>
-        <option value="250000" selected>250 KB</option>
-        <option value="1000000">1 MB</option>
-      </select></label>
+    <label>Intervall (Sekunden) <input id="sInterval" type="number" min="10" value="30"></label>
+    <div id="timeOpts">
+      <label>Download-Dauer (Sekunden) <input id="sDur" type="number" min="2" max="20" value="6"></label>
+      <label>Upload-Dauer (Sekunden, 0 = aus) <input id="sUpDur" type="number" min="0" max="20" value="3"></label>
+      <label>Parallele Verbindungen <input id="sStreams" type="number" min="1" max="8" value="4"></label>
+    </div>
+    <div id="fixedOpts" hidden>
+      <label>Download-Grösse
+        <select id="sDown">
+          <option value="250000">250 KB</option>
+          <option value="1000000" selected>1 MB</option>
+          <option value="5000000">5 MB</option>
+        </select></label>
+      <label>Upload
+        <select id="sUp">
+          <option value="0">aus</option>
+          <option value="250000" selected>250 KB</option>
+          <option value="1000000">1 MB</option>
+        </select></label>
+    </div>
     <label>Nur messen, wenn ≥ x Meter bewegt (0 = immer) <input id="sDist" type="number" min="0" value="0"></label>
-    <label>Timeout pro Test (Sekunden) <input id="sTimeout" type="number" min="5" value="15"></label>
+    <label>Timeout / Funkloch nach (Sekunden) <input id="sTimeout" type="number" min="5" value="15"></label>
     <div class="hint" id="estimate"></div>
+
+    <hr style="border:0;border-top:1px solid #374151;margin:10px 0">
+    <b>☁️ Cloud-Sicherung</b>
+    <label>GitHub-Token <input id="syToken" type="password" placeholder="github_pat_…" autocomplete="off" style="width:180px"></label>
+    <label>Gerätename <input id="syDevice" type="text" value="iphone"></label>
+    <div class="row"><button class="sec" id="btnSync">Jetzt sichern</button><span class="hint" id="syStatus"></span></div>
+
+    <hr style="border:0;border-top:1px solid #374151;margin:10px 0">
     <div class="row">
       <button class="sec" id="btnNow">Jetzt messen</button>
       <button class="sec" id="btnCsv">CSV export</button>
@@ -89,33 +109,39 @@
       <button class="sec" id="btnClear">Daten löschen</button>
     </div>
     <div class="hint">
-      ⚠️ Im WLAN deaktivieren – sonst misst du das WLAN, nicht Salt.<br>
-      Der Bildschirm bleibt während der Messung an (Wake Lock). iOS pausiert die Messungen, sobald die App im Hintergrund ist oder gesperrt wird.
+      ⚠️ WLAN ausschalten – sonst misst du das WLAN, nicht Salt.<br>
+      iOS pausiert Web-Apps im Hintergrund und bei gesperrtem Bildschirm. App offen und Bildschirm an lassen
+      (Tipp: Einstellungen → Anzeige &amp; Helligkeit → Automatische Sperre → Nie, iPhone am Ladekabel).
     </div>
   </details>
 </div>
 
+<script src="sync.js"></script>
 <script>
 const STORE_KEY = 'netzmesser.v1';
 const CF = 'https://speed.cloudflare.com';
 
 // ---------- State ----------
 let points = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-let running = false, timer = null, watchId = null, wakeLock = null, busy = false;
-let pos = null, lastTestPos = null, lastTestTime = 0, meMarker = null, accCircle = null;
+let running = false, loopTimer = null, watchId = null, wakeLock = null, busy = false;
+let pos = null, lastTestPos = null, lastTestTime = 0, meMarker = null, accCircle = null, hiddenAt = null;
 
 const $ = id => document.getElementById(id);
+const SETTINGS = ['sMode','sInterval','sDur','sUpDur','sStreams','sDown','sUp','sDist','sTimeout'];
 const settings = () => ({
-  interval: Math.max(10, +$('sInterval').value || 60) * 1000,
+  mode: $('sMode').value,
+  interval: Math.max(10, +$('sInterval').value || 30) * 1000,
+  dur: Math.min(20, Math.max(2, +$('sDur').value || 6)),
+  upDur: Math.min(20, Math.max(0, +$('sUpDur').value || 0)),
+  streams: Math.min(8, Math.max(1, +$('sStreams').value || 4)),
   down: +$('sDown').value,
   up: +$('sUp').value,
   dist: +$('sDist').value || 0,
   timeout: Math.max(5, +$('sTimeout').value || 15) * 1000,
 });
-// persist settings
-['sInterval','sDown','sUp','sDist','sTimeout'].forEach(id => {
-  const v = localStorage.getItem('nm.' + id); if (v !== null) $(id).value = v;
-  $(id).addEventListener('change', () => { localStorage.setItem('nm.' + id, $(id).value); updateEstimate(); restartTimer(); });
+SETTINGS.forEach(id => {
+  const v = localStorage.getItem('nm2.' + id); if (v !== null) $(id).value = v;
+  $(id).addEventListener('change', () => { localStorage.setItem('nm2.' + id, $(id).value); updateEstimate(); });
 });
 
 // ---------- Map ----------
@@ -151,7 +177,7 @@ function addMarker(p) {
     (p.fail ? `❌ ${p.fail}<br>` : '') +
     `↓ ${fmt(p.down)} Mbit/s<br>↑ ${fmt(p.up)} Mbit/s<br>Ping ${fmt(p.ping,0)} ms<br>` +
     `GPS ±${fmt(p.acc,0)} m` + (p.speed != null ? `, ${fmt(p.speed*3.6,0)} km/h` : '') +
-    (p.net ? `<br>Netz (Browser): ${p.net}` : '')
+    `<br>${fmt((p.bytes||0)/1e6)} MB übertragen` + (p.mode === 'time' ? ` (${p.dur}s, ${p.streams}×)` : '')
   ).addTo(layer);
 }
 function redraw() {
@@ -168,13 +194,19 @@ function updateStats() {
   const bad = points.filter(p => p.fail || p.down == null || p.down < 1).length;
   $('kBad').textContent = points.length ? Math.round(bad / points.length * 100) + '%' : '0%';
   const bytes = points.reduce((s,p) => s + (p.bytes || 0), 0);
-  $('kData').textContent = (bytes / 1e6).toFixed(bytes > 1e8 ? 0 : 1) + ' MB';
+  $('kData').textContent = bytes > 1e9 ? (bytes/1e9).toFixed(2) + ' GB' : (bytes / 1e6).toFixed(bytes > 1e8 ? 0 : 1) + ' MB';
 }
 function updateEstimate() {
   const s = settings();
-  const perTest = s.down + s.up + 20000;
-  const perHour = perTest * (3600000 / s.interval) / 1e6;
-  $('estimate').textContent = `≈ ${perHour.toFixed(0)} MB pro Stunde bei Dauerbetrieb (ohne Distanzfilter).`;
+  $('timeOpts').hidden = s.mode !== 'time'; $('fixedOpts').hidden = s.mode !== 'fixed';
+  const perH = 3600000 / s.interval;
+  if (s.mode === 'fixed') {
+    $('estimate').textContent = `≈ ${((s.down + s.up + 20000) * perH / 1e6).toFixed(0)} MB pro Stunde.`;
+  } else {
+    const at = (dn, up) => (dn / 8 * s.dur + up / 8 * s.upDur) * perH / 1e3; // GB/h
+    $('estimate').textContent = `Verbrauch hängt vom Netz ab: bei 20 Mbit/s ≈ ${at(20, 5).toFixed(1)} GB/h, ` +
+      `bei 100 Mbit/s ≈ ${at(100, 25).toFixed(1)} GB/h. Eine Messung dauert ca. ${s.dur + s.upDur + 1} s.`;
+  }
 }
 
 // ---------- Speed test ----------
@@ -195,7 +227,9 @@ async function measurePing(signal) {
   times.sort((a,b)=>a-b);
   return times[Math.floor(times.length/2)];
 }
-async function measureDown(bytes, signal) {
+
+// Sparsam: eine Datei fester Grösse
+async function measureDownFixed(bytes, signal) {
   const r = await fetch(`${CF}/__down?bytes=${bytes}&r=${Math.random()}`, { cache: 'no-store', signal });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const reader = r.body.getReader();
@@ -203,13 +237,13 @@ async function measureDown(bytes, signal) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (t0 === null) t0 = performance.now(); // ab erstem Byte messen (ohne Latenz)
+    if (t0 === null) t0 = performance.now();
     got += value.length;
   }
   const dt = (performance.now() - t0) / 1000;
   return { mbps: got * 8 / Math.max(dt, 0.001) / 1e6, bytes: got };
 }
-async function measureUp(bytes, signal) {
+async function measureUpFixed(bytes, signal) {
   const body = new Uint8Array(bytes);
   crypto.getRandomValues(body.subarray(0, Math.min(bytes, 65536)));
   const t0 = performance.now();
@@ -218,10 +252,67 @@ async function measureUp(bytes, signal) {
   const dt = (performance.now() - t0) / 1000;
   return { mbps: bytes * 8 / Math.max(dt, 0.001) / 1e6, bytes };
 }
-function netInfo() {
-  const c = navigator.connection;
-  if (!c) return null;
-  return [c.type, c.effectiveType, c.downlink ? c.downlink + 'Mb' : null].filter(Boolean).join(' / ');
+
+// Genau: mehrere parallele Downloads für eine feste Zeit; die erste Sekunde (TCP-Anlauf) wird ignoriert.
+async function measureDownTimed(dur, streams, timeout) {
+  const ctl = new AbortController();
+  const t0 = performance.now(), end = t0 + dur * 1000, warmMs = dur >= 4 ? 1000 : 0;
+  let total = 0, warmBytes = 0, first = null, last = null;
+  // Wenn bis Timeout gar nichts ankommt → Funkloch; sonst nach "dur" Sekunden ab erstem Byte stoppen
+  const guard = setInterval(() => {
+    const n = performance.now();
+    if ((first === null && n - t0 > timeout) || (first !== null && n - first > dur * 1000)) ctl.abort();
+  }, 100);
+  async function worker() {
+    for (;;) {
+      const r = await fetch(`${CF}/__down?bytes=25000000&r=${Math.random()}`, { cache: 'no-store', signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const rd = r.body.getReader();
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        const n = performance.now();
+        if (first === null) first = n;
+        total += value.length; last = n;
+        if (n - first < warmMs) warmBytes += value.length;
+      }
+    }
+  }
+  const res = await Promise.allSettled(Array.from({ length: streams }, worker));
+  clearInterval(guard);
+  if (total === 0) {
+    const err = res.find(r => r.reason && r.reason.name !== 'AbortError');
+    throw err ? err.reason : new Error('Timeout');
+  }
+  const win = (last - first - warmMs) / 1000;
+  const mbps = win >= 1 ? (total - warmBytes) * 8 / win / 1e6 : total * 8 / Math.max((last - first) / 1000, 0.05) / 1e6;
+  return { mbps, bytes: total };
+}
+async function measureUpTimed(dur, streams, timeout) {
+  const ctl = new AbortController();
+  const MAX = 4000000, buf = new Uint8Array(MAX);
+  for (let i = 0; i < MAX; i += 65536) crypto.getRandomValues(buf.subarray(i, Math.min(MAX, i + 65536)));
+  const t0 = performance.now(), end = t0 + dur * 1000;
+  let total = 0, last = null;
+  const guard = setInterval(() => {
+    const n = performance.now();
+    if ((n >= end && total > 0) || n - t0 > timeout) ctl.abort();
+  }, 100);
+  async function worker() {
+    let size = 250000;
+    for (;;) {
+      const ts = performance.now();
+      const r = await fetch(`${CF}/__up?r=${Math.random()}`, { method: 'POST', body: buf.subarray(0, size), cache: 'no-store', signal: ctl.signal });
+      await r.text();
+      const te = performance.now();
+      total += size; last = te;
+      if (te - ts < 700 && size < MAX) size = Math.min(MAX, size * 2); // bei schnellem Netz grössere Pakete
+    }
+  }
+  await Promise.allSettled(Array.from({ length: streams }, worker));
+  clearInterval(guard);
+  if (total === 0) throw new Error('Upload-Timeout');
+  return { mbps: total * 8 / Math.max((last - t0) / 1000, 0.05) / 1e6, bytes: total };
 }
 
 async function runTest(force = false) {
@@ -236,37 +327,46 @@ async function runTest(force = false) {
   const p = {
     t: Date.now(),
     lat: pos?.lat ?? null, lon: pos?.lon ?? null, acc: pos?.acc ?? null, speed: pos?.speed ?? null,
-    ping: null, down: null, up: null, bytes: 0, net: netInfo(), fail: null
+    ping: null, down: null, up: null, bytes: 0, fail: null, mode: s.mode,
+    ...(s.mode === 'time' ? { dur: s.dur, streams: s.streams } : {}),
   };
   try {
     if (!navigator.onLine) throw new Error('offline');
     setStatus('Messe Ping…');
     p.ping = await withTimeout(s.timeout, measurePing);
     setStatus('Messe Download…');
-    const d = await withTimeout(s.timeout, sig => measureDown(s.down, sig));
+    const d = s.mode === 'time'
+      ? await measureDownTimed(s.dur, s.streams, s.timeout)
+      : await withTimeout(s.timeout, sig => measureDownFixed(s.down, sig));
     p.down = d.mbps; p.bytes += d.bytes;
-    if (s.up > 0) {
+    const upOn = s.mode === 'time' ? s.upDur > 0 : s.up > 0;
+    if (upOn) {
       setStatus('Messe Upload…');
-      const u = await withTimeout(s.timeout, sig => measureUp(s.up, sig));
+      const u = s.mode === 'time'
+        ? await measureUpTimed(s.upDur, Math.min(s.streams, 3), s.timeout)
+        : await withTimeout(s.timeout, sig => measureUpFixed(s.up, sig));
       p.up = u.mbps; p.bytes += u.bytes;
     }
   } catch (e) {
     p.fail = e.name === 'AbortError' ? 'Timeout' : (e.message || 'Fehler');
     if (p.down == null) p.down = 0;
   }
+  // Position am Ende der Messung, falls am Anfang noch kein GPS da war
+  if (p.lat == null && pos) Object.assign(p, { lat: pos.lat, lon: pos.lon, acc: pos.acc, speed: pos.speed });
   p.bytes += 20000; // Overhead Ping/Header grob
   points.push(p);
   try { localStorage.setItem(STORE_KEY, JSON.stringify(points)); }
   catch { setStatus('⚠️ Speicher voll – bitte exportieren & löschen'); }
   addMarker(p); updateStats();
   lastTestPos = pos; lastTestTime = Date.now();
-  $('last').textContent = p.fail
+  $('last').textContent = p.fail && !p.down
     ? `❌ ${p.fail}`
     : `↓ ${fmt(p.down)}  ↑ ${fmt(p.up)} Mbit/s · ${fmt(p.ping,0)} ms`;
   $('last').style.color = color(p);
   setStatus(`Letzte Messung ${new Date(p.t).toLocaleTimeString('de-CH')}` +
     (p.lat == null ? ' (ohne GPS!)' : ` · GPS ±${fmt(p.acc,0)} m`));
   busy = false;
+  doSync();
 }
 
 // ---------- Geo ----------
@@ -294,34 +394,84 @@ async function requestWake() {
   try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && running) { requestWake(); runTest(); }
+  if (document.visibilityState === 'hidden') {
+    hiddenAt = Date.now();
+    doSync(true); // kurz vor dem Pausieren noch sichern
+  } else if (running) {
+    if (hiddenAt) {
+      const min = Math.round((Date.now() - hiddenAt) / 60000);
+      if (min >= 1) {
+        $('pauseNote').hidden = false;
+        $('pauseNote').textContent = `⏸ ${min} min nicht gemessen (App war im Hintergrund / gesperrt, ` +
+          `${new Date(hiddenAt).toLocaleTimeString('de-CH', {hour:'2-digit',minute:'2-digit'})}–` +
+          `${new Date().toLocaleTimeString('de-CH', {hour:'2-digit',minute:'2-digit'})}).`;
+      }
+    }
+    hiddenAt = null;
+    requestWake(); runTest();
+  }
 });
-function restartTimer() {
+async function loop() {
   if (!running) return;
-  clearInterval(timer);
-  timer = setInterval(runTest, settings().interval);
+  const t0 = Date.now();
+  await runTest();
+  if (!running) return;
+  loopTimer = setTimeout(loop, Math.max(1000, settings().interval - (Date.now() - t0)));
 }
 async function start() {
   running = true;
   $('toggle').textContent = '■ Stop'; $('toggle').className = 'stop';
   startGeo(); await requestWake();
   setStatus('Warte auf GPS…');
-  setTimeout(runTest, 3000); // kurz auf ersten GPS-Fix warten
-  restartTimer();
+  loopTimer = setTimeout(loop, 3000); // kurz auf ersten GPS-Fix warten
 }
 function stop() {
-  running = false; clearInterval(timer);
+  running = false; clearTimeout(loopTimer);
   if (watchId != null) navigator.geolocation.clearWatch(watchId);
   watchId = null; wakeLock?.release?.(); wakeLock = null;
   $('toggle').textContent = '▶ Start'; $('toggle').className = '';
   setStatus('Gestoppt.');
+  doSync(true);
 }
 function setStatus(t) { $('status').textContent = t; }
+
+// ---------- Cloud-Sync ----------
+let lastSyncTry = 0;
+function syncUi(msg) {
+  if (msg) { $('syStatus').textContent = msg; return; }
+  if (!NmSync.enabled()) { $('syStatus').textContent = 'nicht eingerichtet'; return; }
+  const n = NmSync.pending(points), l = NmSync.lastSync();
+  $('syStatus').textContent = (n ? `${n} ausstehend` : '✓ alles gesichert') +
+    (l ? ` · ${new Date(l).toLocaleTimeString('de-CH', {hour:'2-digit',minute:'2-digit'})}` : '');
+}
+async function doSync(force = false) {
+  if (!NmSync.enabled()) return;
+  if (!force && Date.now() - lastSyncTry < 60000) return; // höchstens 1× pro Minute
+  lastSyncTry = Date.now();
+  try { await NmSync.push(points); syncUi(); }
+  catch (e) { syncUi('❌ ' + e.message + ' – neuer Versuch später'); }
+}
+$('syToken').value = NmSync.get().token;
+$('syDevice').value = NmSync.get().device;
+$('syToken').onchange = async () => {
+  NmSync.set({ token: $('syToken').value.trim() });
+  if (!NmSync.enabled()) return syncUi();
+  syncUi('prüfe…');
+  try {
+    const r = await NmSync.test();
+    syncUi(r.private ? '✓ verbunden' : '⚠️ Achtung: Daten-Repo ist öffentlich!');
+    doSync(true);
+  } catch (e) { syncUi('❌ ' + e.message); }
+};
+$('syDevice').onchange = () => NmSync.set({ device: $('syDevice').value.trim() || 'iphone' });
+$('btnSync').onclick = () => doSync(true);
 
 $('toggle').onclick = () => running ? stop() : start();
 $('btnNow').onclick = () => { if (!pos && watchId == null) startGeo(); runTest(true); };
 $('btnClear').onclick = () => {
-  if (confirm('Alle Messungen löschen?')) { points = []; localStorage.removeItem(STORE_KEY); redraw(); }
+  if (confirm('Alle Messungen auf diesem Gerät löschen? (Bereits in der Cloud gesicherte Daten bleiben dort.)')) {
+    points = []; localStorage.removeItem(STORE_KEY); redraw(); syncUi();
+  }
 };
 function download(name, text, type) {
   const a = document.createElement('a');
@@ -329,7 +479,7 @@ function download(name, text, type) {
   a.download = name; a.click();
 }
 $('btnCsv').onclick = () => {
-  const cols = ['t','lat','lon','acc','speed','ping','down','up','bytes','net','fail'];
+  const cols = ['t','lat','lon','acc','speed','ping','down','up','bytes','mode','fail'];
   const rows = points.map(p => cols.map(c => c === 't' ? new Date(p.t).toISOString() : (p[c] ?? '')).join(','));
   download('netzmesser.csv', [cols.join(','), ...rows].join('\n'), 'text/csv');
 };
@@ -341,7 +491,7 @@ $('btnJson').onclick = () => {
   download('netzmesser.geojson', JSON.stringify(fc), 'application/geo+json');
 };
 
-updateEstimate(); redraw();
+updateEstimate(); redraw(); syncUi(); doSync(true);
 </script>
 </body>
 </html>

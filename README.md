@@ -12,9 +12,31 @@ So sieht man auf einer Karte, wo das Netz (z.B. spusu / Salt) gut oder schlecht 
 2. Teilen-Symbol → **„Zum Home-Bildschirm"**.
 3. **WLAN ausschalten** (sonst wird das WLAN gemessen), App öffnen, **Start** tippen, Standort erlauben.
 
-> iOS hält Web-Apps an, sobald sie im Hintergrund sind oder der Bildschirm gesperrt wird.
-> Für Messfahrten das iPhone also mit eingeschaltetem Bildschirm in die Halterung stecken
-> (die App verhindert das automatische Sperren).
+> ⚠️ **Im Hintergrund wird nicht gemessen.** iOS friert Web-Apps ein, sobald sie im Hintergrund sind
+> oder der Bildschirm gesperrt ist (auch GPS). Für Messfahrten: App offen lassen, iPhone am Ladekabel,
+> *Einstellungen → Anzeige & Helligkeit → Automatische Sperre → Nie*. Nach einer Pause zeigt die App an,
+> wie lange nicht gemessen wurde – diese Lücken sind **keine** Funklöcher.
+
+## Cloud-Sicherung (optional)
+Messungen werden automatisch (max. 1× pro Minute und beim Verlassen der App) in das **private**
+Repo `pasci01-cpu/speedtest-data` geschrieben: `data/<gerät>/<YYYY-MM-DD>.json`.
+Das Dashboard am PC liest sie von dort – ohne Export.
+
+1. Token erstellen: https://github.com/settings/personal-access-tokens/new
+   - *Repository access*: **Only select repositories** → `speedtest-data`
+   - *Permissions → Repository → Contents*: **Read and write**
+   - Ablaufdatum nach Wunsch
+2. iPhone: App → Einstellungen → *Cloud-Sicherung* → Token einfügen (zeigt „✓ verbunden").
+   Bereits vorhandene Messungen werden nachgeliefert.
+3. PC: Dashboard → **☁️ Cloud-Token** → denselben Token einfügen. Optional „live" anhaken.
+
+Der Token liegt nur lokal im Browser des jeweiligen Geräts.
+
+## Messmodi
+- **Genau (Standard):** 4 parallele Downloads für 6 s (erste Sekunde = TCP-Anlauf wird ignoriert),
+  danach 3 s Upload mit wachsender Paketgrösse. Entspricht dem Vorgehen üblicher Speedtests.
+  Funkloch = innerhalb des Timeouts kommt kein einziges Byte an.
+- **Sparsam:** eine Datei fester Grösse (250 KB–5 MB). Unterschätzt schnelle Verbindungen deutlich.
 
 ## Funktionen
 **Messen (`index.html`)**
@@ -38,14 +60,18 @@ So sieht man auf einer Karte, wo das Netz (z.B. spusu / Salt) gut oder schlecht 
 - Daten © nPerf, nur für den privaten Gebrauch (inoffizielle Einbindung der öffentlichen nPerf-Kacheln)
 
 ## Datenverbrauch
-| Download-Grösse | Intervall | ca. pro Stunde |
+Modus *Genau* (6 s ↓ / 3 s ↑, alle 30 s) – abhängig von der Geschwindigkeit:
+
+| Netz | pro Messung | pro Stunde |
 |---|---|---|
-| 250 KB + 250 KB Upload | 60 s | ~30 MB |
-| 1 MB + 250 KB Upload | 60 s | ~75 MB |
-| 5 MB + 1 MB Upload | 60 s | ~360 MB |
+| 10 / 3 Mbit/s | ~9 MB | ~1 GB |
+| 50 / 15 Mbit/s | ~43 MB | ~5 GB |
+| 150 / 40 Mbit/s | ~130 MB | ~15 GB |
+
+Modus *Sparsam*: 1 MB + 250 KB alle 60 s ≈ 75 MB/h.
 
 ## Technik
-- Reines HTML/JS, kein Server: Daten bleiben lokal im Browser (`localStorage`) auf dem Gerät
+- Reines HTML/JS, kein eigener Server: Daten lokal im Browser (`localStorage`), optional Kopie im privaten GitHub-Repo
 - Messserver: Cloudflare Speedtest (`speed.cloudflare.com`)
 - Karte: Leaflet + OpenStreetMap (+ optional nPerf-Kacheln), Diagramme: Chart.js
 - Download-Rate wird ab dem ersten empfangenen Byte gemessen (Latenz ist separat im Ping)
