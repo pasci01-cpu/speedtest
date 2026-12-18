@@ -15,7 +15,7 @@
 <script>
 // Update-Check: iOS (v.a. Home-Bildschirm-Apps) hält alte Versionen lange im Cache.
 // Ist eine neuere Version online, einmalig mit neuer URL laden (umgeht den Cache).
-const APP_VERSION = '20261218-1203';
+const APP_VERSION = '20261218-1347';
 fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
   if (j.v && j.v !== APP_VERSION && !sessionStorage.getItem('nm.upd.' + j.v)) {
     sessionStorage.setItem('nm.upd.' + j.v, '1');
@@ -26,9 +26,9 @@ fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).t
 <title>Netzmesser – Dashboard</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="nperf.js?v=20261218-1203"></script>
-<script src="sync.js?v=20261218-1203"></script>
-<script src="trips.js?v=20261218-1203"></script>
+<script src="nperf.js?v=20261218-1347"></script>
+<script src="sync.js?v=20261218-1347"></script>
+<script src="trips.js?v=20261218-1347"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root { --bg:#0b1220; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
@@ -103,6 +103,8 @@ fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).t
   .bar { display:inline-block; height:8px; border-radius:4px; vertical-align:middle; }
   .scroll { overflow-x:auto; }
   .mob { display:none; }
+  #demo.demo-on { background:#b45309; border-color:#b45309; color:#fff; }
+  button.chip.exit { cursor:pointer; background:#b45309; border-color:#b45309; color:#fff; font-weight:600; }
   .dev { display:block; font-size:12px; color:var(--mut); }
   .seg { display:inline-flex; background:#111827; border:1px solid #2b3647; border-radius:10px; padding:3px; gap:2px; }
   .seg button { background:transparent; padding:6px 12px; border-radius:7px; color:#cbd5e1; }
@@ -581,7 +583,8 @@ function updateFilterBadge() {
 
 // ---------- Status-Chips ----------
 function statusChips(pts) {
-  if (demo) return `<span class="chip"><span class="led busy"></span><b>Demo-Daten</b> nicht gespeichert</span>`;
+  if (demo) return `<span class="chip"><span class="led busy"></span><b>Demo-Daten</b></span>` +
+    `<button class="chip exit" onclick="setDemo(null)">✕ Demo beenden</button>`;
   const src = $('fSrc').value, out = [];
   if (src !== 'local') {
     const led = !NmSync.enabled() ? '' : cloudMsg.startsWith('❌') ? 'err' : cloudMsg.startsWith('lädt') ? 'busy' : 'ok';
@@ -774,7 +777,16 @@ $('file').onchange = async e => {
 };
 
 // ---------- Demo ----------
+function setDemo(pts) {
+  demo = pts; selTrip = null; fitted = false;
+  const b = $('demo');
+  b.innerHTML = pts ? '✕ <span class="lbl">Demo beenden</span>' : '✨ <span class="lbl">Demo</span>';
+  b.title = pts ? 'Demo beenden – zurück zu deinen Daten' : 'Demo-Daten';
+  b.classList.toggle('demo-on', !!pts);
+  render();
+}
 $('demo').onclick = () => {
+  if (demo) return setDemo(null);      // zweiter Klick: zurück zu den echten Daten
   // fiktive Fahrt durch Zürich mit einem Funkloch
   const pts = [], t0 = Date.now() - 3 * 86400000;
   for (let i = 0; i < 400; i++) {
@@ -788,7 +800,7 @@ $('demo').onclick = () => {
       ping: fail ? null : 25 + Math.random()*(hole?300:40), down, up: fail ? null : down * (0.2 + Math.random()*0.3),
       bytes: 1270000, fail });
   }
-  demo = pts; fitted = false; render();
+  setDemo(pts);
 };
 
 render();
