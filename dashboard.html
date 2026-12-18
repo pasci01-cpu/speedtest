@@ -13,6 +13,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="nperf.js"></script>
 <script src="sync.js"></script>
+<script src="trips.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root { --bg:#0b1220; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
@@ -45,6 +46,11 @@
   .hint { font-size:12px; color:var(--mut); }
   .empty { text-align:center; padding:30px; color:var(--mut); }
   canvas { max-height:260px; }
+  tr.sel td { background:#1e3a5f; }
+  .trip-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap; }
+  .trip-head h2 { font-size:17px; margin:0; }
+  .bar { display:inline-block; height:8px; border-radius:4px; vertical-align:middle; }
+  .scroll { overflow-x:auto; }
 </style>
 </head>
 <body>
@@ -98,6 +104,28 @@
   lade Demo-Daten oder hinterlege oben unter „☁️ Cloud-Token" den Token, um die Daten vom iPhone zu sehen.
 </div>
 
+<div id="tripDetail" class="card" hidden>
+  <div class="trip-head">
+    <div><h2 id="tdTitle"></h2><div class="hint" id="tdSub"></div></div>
+    <button id="tdBack">← alle Fahrten</button>
+  </div>
+  <div class="kpis" style="margin-top:10px">
+    <div><b id="tdAvg">–</b><span>Ø ↓ Mbit/s</span></div>
+    <div><b id="tdMed">–</b><span>Median ↓</span></div>
+    <div><b id="tdUp">–</b><span>Ø ↑ Mbit/s</span></div>
+    <div><b id="tdPing">–</b><span>Median Ping ms</span></div>
+    <div><b id="tdHoles">–</b><span>Funklöcher</span></div>
+    <div><b id="tdHoleTime">–</b><span>ohne brauchbares Netz</span></div>
+    <div><b id="tdWeak">–</b><span>&lt; 5 Mbit/s</span></div>
+    <div><b id="tdData">–</b><span>Daten</span></div>
+  </div>
+  <h2 style="margin-top:14px">📈 Streckenprofil</h2>
+  <canvas id="cProfile"></canvas>
+  <h2 style="margin-top:14px">🕳️ Funklöcher dieser Fahrt</h2>
+  <div class="scroll"><table id="tdHoleTbl"><thead><tr><th>Zeit</th><th>Ort</th><th class="n">Dauer</th>
+    <th class="n">Strecke</th><th class="n">Messungen</th><th class="n">Ausfälle</th><th class="n">min ↓</th></tr></thead><tbody></tbody></table></div>
+</div>
+
 <div id="content">
   <div class="card"><div class="kpis">
     <div><b id="kN">–</b><span>Messungen</span></div>
@@ -110,6 +138,19 @@
     <div><b id="kData">–</b><span>Datenverbrauch</span></div>
     <div><b id="kPer">–</b><span>Ø pro Messung</span></div>
   </div></div>
+
+  <div class="card" id="tripsCard">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+      <h2>🚆 Fahrten</h2>
+      <span class="hint">neue Fahrt nach Pause von mehr als
+        <select id="tripGap" style="padding:2px 4px"><option value="5">5 min</option><option value="10" selected>10 min</option>
+        <option value="20">20 min</option><option value="30">30 min</option><option value="60">1 h</option></select></span>
+    </div>
+    <div class="hint" style="margin:4px 0 8px">Funkloch = Ausfall oder &lt; 1 Mbit/s, aufeinanderfolgende Messungen zusammengefasst. Zeile antippen für Details.</div>
+    <div class="scroll"><table id="tripTbl"><thead><tr><th>Start</th><th>Strecke</th><th class="n">Dauer</th><th class="n">km</th>
+      <th class="n">Messungen</th><th class="n">Ø ↓</th><th class="n">Median ↓</th><th class="n">Ø ↑</th>
+      <th class="n">Funklöcher</th><th>Qualität</th></tr></thead><tbody></tbody></table></div>
+  </div>
 
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
@@ -193,8 +234,13 @@ const spd = p => p.speed ?? p.speedEst ?? null;   // speedEst: aus Positionen ge
 const moveCat = p => spd(p) == null ? 'unbekannt' : spd(p)*3.6 < 2 ? 'stehend' : spd(p)*3.6 < 8 ? 'zu Fuss' : 'Fahrzeug';
 
 // ---------- Filters ----------
+let selTrip = null, trips = [];
 function filtered() {
   const r = $('fRange').value, acc = +$('fAcc').value, mv = $('fMove').value;
+  if (selTrip) {                       // Fahrt gewählt: nur deren Messungen (Bewegungs-/Zeitfilter ignorieren)
+    const ids = new Set(selTrip.pts.map(p => p.t));
+    return all.filter(p => ids.has(p.t) && (p.lat == null || p.acc == null || p.acc <= acc)).sort((a,b) => a.t - b.t);
+  }
   let from = 0;
   if (r !== 'all') { const d = new Date(); d.setHours(0,0,0,0); from = d.getTime() - (+r - 1) * 86400000; }
   return all.filter(p => p.t >= from)
@@ -262,6 +308,16 @@ function drawMap(pts) {
       L.circleMarker([p.lat, p.lon], { radius: 7, color:'#000', weight:1,
         fillColor: color(p.down, isFail(p)), fillOpacity:.85 }).bindPopup(popup(p)).addTo(layer);
     }
+  }
+  if (selTrip) {                       // Strecke als farbige Linie, Funklöcher markiert
+    for (let i = 1; i < geo.length; i++)
+      L.polyline([[geo[i-1].lat, geo[i-1].lon], [geo[i].lat, geo[i].lon]],
+        { color: color(geo[i].down, isFail(geo[i])), weight: 6, opacity: .85 }).addTo(layer);
+    selTrip.holes.filter(h => h.lat != null).forEach((h, i) =>
+      L.marker([h.lat, h.lon], { icon: L.divIcon({ className: '', html:
+        `<div style="background:#111827;color:#fff;border:2px solid #dc2626;border-radius:12px;padding:1px 6px;font:600 12px sans-serif;white-space:nowrap">🕳️ ${i+1}</div>` }) })
+        .bindPopup(`<b>Funkloch ${i+1}</b><br>${new Date(h.from).toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit'})} · ${dur(h.dur)}` +
+          (h.km != null ? ` · ~${fmt(h.km)} km` : '') + `<br>${h.pts.length} Messungen, ${h.fails} Ausfälle`).addTo(layer));
   }
   if (geo.length && !fitted) { map.fitBounds(geo.map(p => [p.lat, p.lon]), { padding:[20,20], maxZoom:16 }); fitted = true; }
 }
@@ -355,19 +411,108 @@ function drawRecent(pts) {
   });
 }
 
+// ---------- Fahrten ----------
+const dur = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')}`; };
+const hm = t => new Date(t).toLocaleTimeString('de-CH', { hour:'2-digit', minute:'2-digit' });
+const dm = t => new Date(t).toLocaleDateString('de-CH', { weekday:'short', day:'2-digit', month:'2-digit' });
+function computeTrips() {
+  const r = $('fRange').value;
+  let from = 0;
+  if (r !== 'all') { const d = new Date(); d.setHours(0,0,0,0); from = d.getTime() - (+r - 1) * 86400000; }
+  trips = NmTrips.detect(all.filter(p => p.t >= from), +$('tripGap').value * 60000);
+  if (selTrip) selTrip = trips.find(t => t.id === selTrip.id) || trips.find(t => t.pts.some(p => p.t === selTrip.start)) || null;
+}
+function route(t) {
+  const a = NmTrips.placeHtml(t.from?.lat, t.from?.lon), b = NmTrips.placeHtml(t.to?.lat, t.to?.lon);
+  return t.moving ? `${a} → ${b}` : `${a} <span class="hint">(stationär)</span>`;
+}
+function qualityBar(t) {
+  // Anteile: Funkloch (rot) / schwach < 5 (orange) / gut (grün)
+  const bad = t.badShare, weak = Math.max(0, t.weakShare - t.badShare), good = 1 - t.weakShare, w = 90;
+  return `<span class="bar" style="width:${w*good}px;background:#16a34a"></span>` +
+    `<span class="bar" style="width:${w*weak}px;background:#f97316"></span>` +
+    `<span class="bar" style="width:${w*bad}px;background:#dc2626"></span> <span class="hint">${Math.round(bad*100)}%</span>`;
+}
+function drawTrips() {
+  const tb = $('tripTbl').querySelector('tbody');
+  tb.innerHTML = trips.length ? '' : '<tr><td colspan="10" class="hint">Noch keine Fahrten (mind. 2 Messungen).</td></tr>';
+  trips.slice(0, 100).forEach(t => {
+    const tr = document.createElement('tr'); tr.className = 'click' + (selTrip?.id === t.id ? ' sel' : '');
+    tr.innerHTML = `<td>${dm(t.start)} ${hm(t.start)}${t.dev !== 'dieses Gerät' ? `<br><span class="hint">${t.dev}</span>` : ''}</td>` +
+      `<td>${route(t)}</td><td class="n">${dur(t.dur)}</td><td class="n">${t.moving ? fmt(t.km) : '–'}</td>` +
+      `<td class="n">${t.n}</td><td class="n" style="color:${color(t.avgDown)}">${fmt(t.avgDown)}</td>` +
+      `<td class="n">${fmt(t.medDown)}</td><td class="n">${fmt(t.avgUp)}</td>` +
+      `<td class="n">${t.holes.length ? `<b style="color:#f87171">${t.holes.length}</b> <span class="hint">(${dur(t.holeTime)})</span>` : '0'}</td>` +
+      `<td>${qualityBar(t)}</td>`;
+    tr.onclick = () => selectTrip(selTrip?.id === t.id ? null : t);
+    tb.appendChild(tr);
+  });
+  NmTrips.fillPlaces($('tripTbl'));
+}
+function selectTrip(t) {
+  selTrip = t; fitted = false;
+  if (t) { mode = 'points'; document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === 'points')); }
+  render();
+  if (t) $('tripDetail').scrollIntoView({ behavior: 'smooth' });
+}
+$('tdBack').onclick = () => selectTrip(null);
+$('tripGap').value = localStorage.getItem('nm.dash.tripGap') || '10';
+$('tripGap').onchange = () => { localStorage.setItem('nm.dash.tripGap', $('tripGap').value); selTrip = null; render(); };
+function drawTripDetail() {
+  const t = selTrip;
+  $('tripDetail').hidden = !t;
+  if (!t) return;
+  $('tdTitle').innerHTML = `🚆 ${route(t)}`;
+  $('tdSub').textContent = `${dm(t.start)} ${hm(t.start)}–${hm(t.end)} · ${dur(t.dur)}` +
+    (t.moving ? ` · ${fmt(t.km)} km · Ø ${fmt(t.km / (t.dur / 3600000), 0)} km/h` : '') +
+    ` · ${t.n} Messungen (alle ${Math.round(t.step / 1000)} s)` + (t.dev !== 'dieses Gerät' ? ` · ${t.dev}` : '');
+  $('tdAvg').textContent = fmt(t.avgDown); $('tdMed').textContent = fmt(t.medDown);
+  $('tdUp').textContent = fmt(t.avgUp); $('tdPing').textContent = fmt(t.ping, 0);
+  $('tdHoles').textContent = t.holes.length;
+  $('tdHoleTime').textContent = t.holes.length ? `${dur(t.holeTime)} (${Math.round(t.holeTime / t.dur * 100)}%)` : '–';
+  $('tdWeak').textContent = Math.round(t.weakShare * 100) + '%';
+  $('tdData').textContent = t.bytes > 1e9 ? fmt(t.bytes/1e9, 2) + ' GB' : fmt(t.bytes/1e6, 0) + ' MB';
+
+  // Streckenprofil: x = km (bzw. Minuten bei stationär), Balken farbig nach Download
+  const xs = t.pts.map(p => t.moving ? `${fmt(p._km)} km` : `${Math.round((p.t - t.start) / 60000)} min`);
+  chart('cProfile', { type: 'bar', data: { labels: xs, datasets: [{
+      data: t.pts.map(p => isFail(p) ? 0.3 : p.down),          // Ausfall als kleiner grauer Balken sichtbar
+      backgroundColor: t.pts.map(p => color(p.down, isFail(p))), barPercentage: 1, categoryPercentage: 1 }] },
+    options: { animation: false, plugins: { legend: { display: false }, tooltip: { callbacks: {
+        title: i => `${hm(t.pts[i[0].dataIndex].t)} · ${xs[i[0].dataIndex]}`,
+        label: i => { const p = t.pts[i.dataIndex]; return isFail(p) ? `❌ ${p.fail || 'keine Verbindung'}` :
+          `↓ ${fmt(p.down)} · ↑ ${fmt(p.up)} Mbit/s · ${fmt(p.ping, 0)} ms`; } } } },
+      scales: { x: { ticks: { maxTicksLimit: 12 } }, y: { beginAtZero: true, title: { display: true, text: '↓ Mbit/s' } } } } });
+
+  const tb = $('tdHoleTbl').querySelector('tbody');
+  tb.innerHTML = t.holes.length ? '' : '<tr><td colspan="7" class="hint">Keine Funklöcher auf dieser Fahrt 🎉</td></tr>';
+  t.holes.forEach((h, i) => {
+    const tr = document.createElement('tr'); if (h.lat != null) tr.className = 'click';
+    tr.innerHTML = `<td>🕳️ ${i+1} · ${hm(h.from)}</td><td>${NmTrips.placeHtml(h.lat, h.lon)}` +
+      (h.kmAt != null && t.moving ? ` <span class="hint">(km ${fmt(h.kmAt)})</span>` : '') + `</td>` +
+      `<td class="n">${dur(h.dur)}</td><td class="n">${h.km != null && t.moving ? '~' + fmt(h.km) + ' km' : '–'}</td>` +
+      `<td class="n">${h.pts.length}</td><td class="n">${h.fails}</td><td class="n">${fmt(h.minDown)}</td>`;
+    if (h.lat != null) tr.onclick = () => { map.setView([h.lat, h.lon], 14); $('map').scrollIntoView({ behavior: 'smooth' }); };
+    tb.appendChild(tr);
+  });
+  NmTrips.fillPlaces($('tripDetail'));
+}
+
 function render() {
   rebuild();
+  computeTrips();
   const pts = filtered();
   $('src').textContent = `${srcLabel} → ${pts.length} von ${all.length} angezeigt`;
   const accMax = +$('fAcc').value, hiddenAcc = all.filter(p => p.lat != null && p.acc != null && p.acc > accMax).length;
   const inaccurate = pts.filter(p => p.acc > 100).length;
-  $('hiddenMsg').hidden = !(all.length && (pts.length < all.length || inaccurate));
+  const filt = !selTrip && pts.length < all.length;   // bei gewählter Fahrt ist das gewollt
+  $('hiddenMsg').hidden = !(all.length && (filt || inaccurate));
   $('hiddenMsg').innerHTML = [
-    pts.length < all.length ? `⚠️ ${all.length - pts.length} Messungen durch Filter ausgeblendet` +
+    filt ? `⚠️ ${all.length - pts.length} Messungen durch Filter ausgeblendet` +
       (hiddenAcc ? ` (davon ${hiddenAcc} wegen GPS-Genauigkeit)` : '') +
       ` – <a href="#" id="resetF" style="color:#60a5fa">Filter zurücksetzen</a>` : null,
-    inaccurate ? `📍 ${inaccurate} Messungen mit ungenauem GPS (> ±100 m). Auf dem iPhone prüfen: Einstellungen → ` +
-      `Datenschutz &amp; Sicherheit → Ortungsdienste → Safari-Websites → „Genauer Standort" an.` : null,
+    inaccurate ? `📍 ${inaccurate} Messungen mit ungenauem GPS (> ±100 m) – meist im Zug oder in Gebäuden ` +
+      `(Ortung über Mobilfunk statt GPS). Die Orte stimmen dann nur ungefähr.` : null,
   ].filter(Boolean).join('<br>');
   const rf = document.getElementById('resetF');
   if (rf) rf.onclick = e => { e.preventDefault(); $('fRange').value = 'all'; $('fAcc').value = '1e9'; $('fMove').value = 'all';
@@ -377,6 +522,7 @@ function render() {
   if (empty) return;
   map.invalidateSize();
   drawKpis(pts); drawMap(pts); drawCharts(pts); drawWorst(pts); drawRecent(pts);
+  drawTrips(); drawTripDetail();
 }
 ['fRange','fAcc','fMove','cell'].forEach(id => {
   const v = localStorage.getItem('nm.dash.' + id), def = $(id).value;
