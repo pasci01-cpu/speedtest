@@ -504,15 +504,12 @@ function render() {
   const pts = filtered();
   $('src').textContent = `${srcLabel} → ${pts.length} von ${all.length} angezeigt`;
   const accMax = +$('fAcc').value, hiddenAcc = all.filter(p => p.lat != null && p.acc != null && p.acc > accMax).length;
-  const inaccurate = pts.filter(p => p.acc > 100).length;
   const filt = !selTrip && pts.length < all.length;   // bei gewählter Fahrt ist das gewollt
-  $('hiddenMsg').hidden = !(all.length && (filt || inaccurate));
+  $('hiddenMsg').hidden = !(all.length && filt);
   $('hiddenMsg').innerHTML = [
     filt ? `⚠️ ${all.length - pts.length} Messungen durch Filter ausgeblendet` +
       (hiddenAcc ? ` (davon ${hiddenAcc} wegen GPS-Genauigkeit)` : '') +
       ` – <a href="#" id="resetF" style="color:#60a5fa">Filter zurücksetzen</a>` : null,
-    inaccurate ? `📍 ${inaccurate} Messungen mit ungenauem GPS (> ±100 m) – meist im Zug oder in Gebäuden ` +
-      `(Ortung über Mobilfunk statt GPS). Die Orte stimmen dann nur ungefähr.` : null,
   ].filter(Boolean).join('<br>');
   const rf = document.getElementById('resetF');
   if (rf) rf.onclick = e => { e.preventDefault(); $('fRange').value = 'all'; $('fAcc').value = '1e9'; $('fMove').value = 'all';
