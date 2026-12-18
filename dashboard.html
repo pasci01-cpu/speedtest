@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Netzmesser – Dashboard</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#0b1220; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+    font-family:-apple-system, system-ui, Segoe UI, Roboto, sans-serif;
+    padding:calc(8px + env(safe-area-inset-top)) 10px calc(20px + env(safe-area-inset-bottom)); }
+  header { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:6px 0; }
+  h2 { font-size:15px; margin:0 0 8px; color:#e5e7eb; }
+  a.btn, label.btn, button, select, input { background:#374151; color:#fff; border:0; border-radius:8px;
+    padding:8px 12px; font-size:14px; text-decoration:none; }
+  a.btn.pri { background:var(--acc); font-weight:600; }
+  .card { background:var(--panel); border-radius:12px; padding:12px; margin:10px 0; }
+  .grid { display:grid; gap:10px; grid-template-columns:1fr; }
+  @media (min-width:900px) { .grid.two { grid-template-columns:1fr 1fr; } }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(105px,1fr)); gap:8px; }
+  .kpis div { background:#111827; border-radius:10px; padding:8px; text-align:center; }
+  .kpis b { display:block; font-size:20px; }
+  .kpis span { font-size:11px; color:var(--mut); }
+  #map { height:55vh; min-height:320px; border-radius:10px; }
+  .filters { display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:13px; }
+  .seg button.on { background:var(--acc); }
+  .legend { background:rgba(17,24,39,.85); color:#fff; padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.5; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { padding:6px 4px; border-bottom:1px solid #374151; text-align:left; }
+  td.n, th.n { text-align:right; }
+  tr.click { cursor:pointer; }
+  .hint { font-size:12px; color:var(--mut); }
+  .empty { text-align:center; padding:30px; color:var(--mut); }
+  canvas { max-height:260px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📊 Netzmesser Dashboard</h1>
+  <div style="display:flex;gap:6px;flex-wrap:wrap">
+    <a class="btn pri" href="index.html">📡 Messen</a>
+    <label class="btn" style="cursor:pointer">📂 Import<input id="file" type="file" accept=".csv,.json,.geojson" multiple hidden></label>
+    <button id="demo">Demo-Daten</button>
+  </div>
+</header>
+
+<div class="card filters">
+  Zeitraum
+  <select id="fRange">
+    <option value="all">alles</option>
+    <option value="1">heute</option>
+    <option value="7">7 Tage</option>
+    <option value="30">30 Tage</option>
+  </select>
+  GPS-Genauigkeit
+  <select id="fAcc">
+    <option value="1e9">alle</option>
+    <option value="50">≤ 50 m</option>
+    <option value="100" selected>≤ 100 m</option>
+    <option value="500">≤ 500 m</option>
+  </select>
+  Bewegung
+  <select id="fMove">
+    <option value="all">alle</option>
+    <option value="still">stehend (&lt; 2 km/h)</option>
+    <option value="walk">zu Fuss (2–8)</option>
+    <option value="drive">Fahrzeug (&gt; 8)</option>
+  </select>
+  <span class="hint" id="src"></span>
+</div>
+
+<div id="emptyMsg" class="card empty" hidden>
+  Noch keine Messungen vorhanden.<br>
+  Starte unter <a href="index.html" style="color:#60a5fa">📡 Messen</a> eine Messung, importiere eine CSV/GeoJSON-Datei
+  oder lade Demo-Daten.
+</div>
+
+<div id="content">
+  <div class="card"><div class="kpis">
+    <div><b id="kN">–</b><span>Messungen</span></div>
+    <div><b id="kDown">–</b><span>Median ↓ Mbit/s</span></div>
+    <div><b id="kUp">–</b><span>Median ↑ Mbit/s</span></div>
+    <div><b id="kPing">–</b><span>Median Ping ms</span></div>
+    <div><b id="kP10">–</b><span>schlechteste 10% ↓</span></div>
+    <div><b id="kFail">–</b><span>ohne Verbindung</span></div>
+    <div><b id="kBad">–</b><span>&lt; 1 Mbit/s</span></div>
+    <div><b id="kData">–</b><span>Datenverbrauch</span></div>
+  </div></div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+      <h2>🗺️ Karte</h2>
+      <div class="seg" id="mode">
+        <button data-m="grid" class="on">Raster (Median)</button>
+        <button data-m="points">Einzelpunkte</button>
+        <button data-m="fail">Nur Funklöcher</button>
+      </div>
+    </div>
+    <div id="map"></div>
+    <div class="hint" style="margin-top:6px">
+      Raster: Fläche wird in Zellen von ca. <select id="cell" style="padding:2px 4px">
+        <option value="100">100 m</option><option value="250" selected>250 m</option>
+        <option value="500">500 m</option><option value="1000">1 km</option></select>
+      eingeteilt. Farbe = Median-Download, Deckkraft = Anzahl Messungen.
+    </div>
+  </div>
+
+  <div class="grid two">
+    <div class="card"><h2>📉 Download über Zeit</h2><canvas id="cTime"></canvas></div>
+    <div class="card"><h2>📊 Verteilung Download</h2><canvas id="cHist"></canvas></div>
+    <div class="card"><h2>🕐 Nach Tageszeit (Median ↓)</h2><canvas id="cHour"></canvas></div>
+    <div class="card"><h2>🚶 Nach Bewegung</h2><canvas id="cMove"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h2>🚨 Schlechteste Orte</h2>
+    <div class="hint" style="margin-bottom:6px">Rasterzellen mit mindestens 2 Messungen, sortiert nach Median-Download. Antippen zum Zoomen.</div>
+    <table id="worst"><thead><tr><th>#</th><th>Ort (Lat/Lon)</th><th class="n">Messungen</th>
+      <th class="n">Median ↓</th><th class="n">Ausfälle</th><th class="n">Ping</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <div class="card">
+    <h2>🧾 Letzte Messungen</h2>
+    <table id="recent"><thead><tr><th>Zeit</th><th class="n">↓</th><th class="n">↑</th><th class="n">Ping</th>
+      <th class="n">GPS</th><th>Status</th></tr></thead><tbody></tbody></table>
+  </div>
+</div>
+
+<script>
+const STORE_KEY = 'netzmesser.v1';
+const $ = id => document.getElementById(id);
+let all = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+let srcLabel = 'Daten dieses Geräts';
+let mode = 'grid';
+const charts = {};
+
+// ---------- Helpers ----------
+const median = a => { if (!a.length) return null; const s = [...a].sort((x,y)=>x-y), m = s.length>>1;
+  return s.length % 2 ? s[m] : (s[m-1] + s[m]) / 2; };
+const quant = (a, q) => { if (!a.length) return null; const s = [...a].sort((x,y)=>x-y);
+  return s[Math.min(s.length-1, Math.floor(q * s.length))]; };
+const fmt = (n, d=1) => n == null || isNaN(n) ? '–' : n.toFixed(d);
+const isFail = p => !!p.fail || p.down == null;
+function color(d, fail) {
+  if (fail || d == null) return '#6b7280';
+  return d < 1 ? '#dc2626' : d < 5 ? '#f97316' : d < 20 ? '#eab308' : d < 50 ? '#84cc16' : '#16a34a';
+}
+const moveCat = p => p.speed == null ? 'unbekannt' : p.speed*3.6 < 2 ? 'stehend' : p.speed*3.6 < 8 ? 'zu Fuss' : 'Fahrzeug';
+
+// ---------- Filters ----------
+function filtered() {
+  const r = $('fRange').value, acc = +$('fAcc').value, mv = $('fMove').value;
+  let from = 0;
+  if (r !== 'all') { const d = new Date(); d.setHours(0,0,0,0); from = d.getTime() - (+r - 1) * 86400000; }
+  return all.filter(p => p.t >= from)
+    .filter(p => p.lat == null || p.acc == null || p.acc <= acc)
+    .filter(p => {
+      if (mv === 'all') return true;
+      const c = moveCat(p);
+      return (mv === 'still' && c === 'stehend') || (mv === 'walk' && c === 'zu Fuss') || (mv === 'drive' && c === 'Fahrzeug');
+    })
+    .sort((a,b) => a.t - b.t);
+}
+
+// ---------- Map ----------
+const map = L.map('map').setView([46.8, 8.2], 8);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(map);
+const layer = L.layerGroup().addTo(map);
+const legend = L.control({ position:'topright' });
+legend.onAdd = () => { const d = L.DomUtil.create('div','legend');
+  d.innerHTML = [['#6b7280','keine Verbindung'],['#dc2626','< 1 Mbit/s'],['#f97316','1–5'],['#eab308','5–20'],['#84cc16','20–50'],['#16a34a','> 50']]
+    .map(([c,t]) => `<div><span class="dot" style="background:${c}"></span>${t}</div>`).join(''); return d; };
+legend.addTo(map);
+let fitted = false;
+
+function cells(pts, sizeM) {
+  // einfaches metrisches Raster (gut genug für die Schweiz / Mitteleuropa)
+  const dLat = sizeM / 111320;
+  const map = new Map();
+  for (const p of pts) {
+    if (p.lat == null) continue;
+    const dLon = sizeM / (111320 * Math.cos(p.lat * Math.PI / 180));
+    const i = Math.floor(p.lat / dLat), j = Math.floor(p.lon / dLon), k = i + ':' + j;
+    if (!map.has(k)) map.set(k, { lat0: i*dLat, lon0: j*dLon, dLat, dLon, pts: [] });
+    map.get(k).pts.push(p);
+  }
+  return [...map.values()].map(c => {
+    const ok = c.pts.filter(p => !isFail(p));
+    return { ...c, n: c.pts.length, fails: c.pts.length - ok.length,
+      down: median(c.pts.map(p => isFail(p) ? 0 : p.down)),
+      ping: median(ok.map(p => p.ping).filter(x => x != null)),
+      lat: c.lat0 + c.dLat/2, lon: c.lon0 + c.dLon/2 };
+  });
+}
+function popup(p) {
+  return `<b>${new Date(p.t).toLocaleString('de-CH')}</b><br>` + (p.fail ? `❌ ${p.fail}<br>` : '') +
+    `↓ ${fmt(p.down)} · ↑ ${fmt(p.up)} Mbit/s · ${fmt(p.ping,0)} ms<br>GPS ±${fmt(p.acc,0)} m` +
+    (p.speed != null ? ` · ${fmt(p.speed*3.6,0)} km/h` : '');
+}
+function drawMap(pts) {
+  layer.clearLayers();
+  const geo = pts.filter(p => p.lat != null);
+  if (mode === 'grid') {
+    const cs = cells(geo, +$('cell').value);
+    const maxN = Math.max(1, ...cs.map(c => c.n));
+    for (const c of cs) {
+      L.rectangle([[c.lat0, c.lon0], [c.lat0 + c.dLat, c.lon0 + c.dLon]], {
+        weight: 0.5, color: '#000', fillColor: color(c.down, c.fails === c.n),
+        fillOpacity: 0.35 + 0.5 * Math.sqrt(c.n / maxN)
+      }).bindPopup(`<b>${c.n} Messungen</b><br>Median ↓ ${fmt(c.down)} Mbit/s<br>` +
+        `Ausfälle: ${c.fails} (${Math.round(c.fails/c.n*100)}%)<br>Median Ping ${fmt(c.ping,0)} ms`).addTo(layer);
+    }
+  } else {
+    for (const p of geo) {
+      if (mode === 'fail' && !(isFail(p) || p.down < 1)) continue;
+      L.circleMarker([p.lat, p.lon], { radius: 7, color:'#000', weight:1,
+        fillColor: color(p.down, isFail(p)), fillOpacity:.85 }).bindPopup(popup(p)).addTo(layer);
+    }
+  }
+  if (geo.length && !fitted) { map.fitBounds(geo.map(p => [p.lat, p.lon]), { padding:[20,20], maxZoom:16 }); fitted = true; }
+}
+document.querySelectorAll('#mode button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#mode button').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); mode = b.dataset.m; render();
+});
+
+// ---------- Charts ----------
+Chart.defaults.color = '#cbd5e1'; Chart.defaults.borderColor = '#334155';
+function chart(id, cfg) { charts[id]?.destroy(); charts[id] = new Chart($(id), cfg); }
+function drawCharts(pts) {
+  // Zeitverlauf
+  chart('cTime', { type:'line', data:{ datasets:[{ label:'↓ Mbit/s', parsing:false, pointRadius:2, borderWidth:1,
+      data: pts.map(p => ({ x:p.t, y: isFail(p) ? 0 : p.down })),
+      pointBackgroundColor: pts.map(p => color(p.down, isFail(p))), borderColor:'#3b82f6' }] },
+    options:{ animation:false, plugins:{ legend:{display:false}, tooltip:{ callbacks:{
+        title: i => new Date(i[0].raw.x).toLocaleString('de-CH') } } },
+      scales:{ x:{ type:'linear', ticks:{ callback: v => new Date(v).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}), maxTicksLimit:6 } },
+        y:{ beginAtZero:true, title:{display:true,text:'Mbit/s'} } } } });
+
+  // Histogramm
+  const bins = [['Ausfall',p=>isFail(p)],['<1',p=>p.down<1],['1–5',p=>p.down<5],['5–20',p=>p.down<20],['20–50',p=>p.down<50],['>50',()=>true]];
+  const counts = bins.map(() => 0);
+  pts.forEach(p => { counts[bins.findIndex(([,f]) => f(p))]++; });
+  chart('cHist', { type:'bar', data:{ labels: bins.map(b=>b[0]), datasets:[{ data: counts,
+      backgroundColor:['#6b7280','#dc2626','#f97316','#eab308','#84cc16','#16a34a'] }] },
+    options:{ animation:false, plugins:{ legend:{display:false}, tooltip:{ callbacks:{
+      label: i => `${i.raw} (${Math.round(i.raw / Math.max(1, pts.length) * 100)}%)` } } },
+      scales:{ y:{ beginAtZero:true, title:{display:true,text:'Anzahl'} } } } });
+
+  // Tageszeit
+  const byH = Array.from({length:24}, () => []);
+  pts.forEach(p => byH[new Date(p.t).getHours()].push(isFail(p) ? 0 : p.down));
+  const hm = byH.map(median);
+  chart('cHour', { type:'bar', data:{ labels: byH.map((_,h)=>h+'h'), datasets:[{ data: hm,
+      backgroundColor: hm.map(d => color(d, false)) }] },
+    options:{ animation:false, plugins:{ legend:{display:false}, tooltip:{ callbacks:{
+      label: i => `Median ${fmt(i.raw)} Mbit/s (${byH[i.dataIndex].length} Messungen)` } } },
+      scales:{ y:{ beginAtZero:true, title:{display:true,text:'Mbit/s'} } } } });
+
+  // Bewegung
+  const cats = ['stehend','zu Fuss','Fahrzeug','unbekannt'];
+  const g = cats.map(c => pts.filter(p => moveCat(p) === c));
+  chart('cMove', { type:'bar', data:{ labels: cats.map((c,i)=>`${c} (${g[i].length})`), datasets:[
+      { label:'Median ↓', data: g.map(a => median(a.map(p => isFail(p)?0:p.down))), backgroundColor:'#3b82f6' },
+      { label:'Median ↑', data: g.map(a => median(a.filter(p=>p.up!=null).map(p => p.up))), backgroundColor:'#a855f7' },
+      { label:'Ausfälle %', data: g.map(a => a.length ? a.filter(isFail).length / a.length * 100 : null), backgroundColor:'#6b7280' }
+    ] }, options:{ animation:false, scales:{ y:{ beginAtZero:true } } } });
+}
+
+// ---------- Tables / KPIs ----------
+function drawKpis(pts) {
+  const ok = pts.filter(p => !isFail(p));
+  const downs = pts.map(p => isFail(p) ? 0 : p.down);
+  $('kN').textContent = pts.length;
+  $('kDown').textContent = fmt(median(downs));
+  $('kUp').textContent = fmt(median(ok.filter(p=>p.up!=null).map(p=>p.up)));
+  $('kPing').textContent = fmt(median(ok.filter(p=>p.ping!=null).map(p=>p.ping)), 0);
+  $('kP10').textContent = fmt(quant(downs, 0.1));
+  const pct = n => pts.length ? Math.round(n / pts.length * 100) + '%' : '–';
+  $('kFail').textContent = pct(pts.filter(isFail).length);
+  $('kBad').textContent = pct(pts.filter(p => isFail(p) || p.down < 1).length);
+  const b = pts.reduce((s,p) => s + (+p.bytes || 0), 0);
+  $('kData').textContent = b > 1e9 ? fmt(b/1e9,2)+' GB' : fmt(b/1e6,0)+' MB';
+}
+function drawWorst(pts) {
+  const cs = cells(pts.filter(p => p.lat != null), +$('cell').value).filter(c => c.n >= 2)
+    .sort((a,b) => a.down - b.down || b.fails - a.fails).slice(0, 10);
+  const tb = $('worst').querySelector('tbody');
+  tb.innerHTML = cs.length ? '' : '<tr><td colspan="6" class="hint">Noch zu wenig Daten.</td></tr>';
+  cs.forEach((c, i) => {
+    const tr = document.createElement('tr'); tr.className = 'click';
+    tr.innerHTML = `<td>${i+1}</td><td><span class="dot" style="background:${color(c.down, c.fails===c.n)}"></span>` +
+      `${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}</td><td class="n">${c.n}</td><td class="n">${fmt(c.down)}</td>` +
+      `<td class="n">${c.fails}</td><td class="n">${fmt(c.ping,0)}</td>`;
+    tr.onclick = () => { map.setView([c.lat, c.lon], 16); $('map').scrollIntoView({ behavior:'smooth' }); };
+    tb.appendChild(tr);
+  });
+}
+function drawRecent(pts) {
+  const tb = $('recent').querySelector('tbody'); tb.innerHTML = '';
+  pts.slice(-25).reverse().forEach(p => {
+    const tr = document.createElement('tr'); if (p.lat != null) tr.className = 'click';
+    tr.innerHTML = `<td>${new Date(p.t).toLocaleString('de-CH',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</td>` +
+      `<td class="n" style="color:${color(p.down,isFail(p))}">${fmt(p.down)}</td><td class="n">${fmt(p.up)}</td>` +
+      `<td class="n">${fmt(p.ping,0)}</td><td class="n">${p.acc!=null?'±'+fmt(p.acc,0)+'m':'–'}</td><td>${p.fail ? '❌ '+p.fail : '✓'}</td>`;
+    if (p.lat != null) tr.onclick = () => { map.setView([p.lat, p.lon], 17); $('map').scrollIntoView({ behavior:'smooth' }); };
+    tb.appendChild(tr);
+  });
+}
+
+function render() {
+  const pts = filtered();
+  $('src').textContent = `${srcLabel} · ${pts.length} von ${all.length}`;
+  const empty = all.length === 0;
+  $('emptyMsg').hidden = !empty; $('content').style.display = empty ? 'none' : '';
+  if (empty) return;
+  map.invalidateSize();
+  drawKpis(pts); drawMap(pts); drawCharts(pts); drawWorst(pts); drawRecent(pts);
+}
+['fRange','fAcc','fMove','cell'].forEach(id => $(id).onchange = render);
+
+// ---------- Import ----------
+function parseCsv(text) {
+  const [head, ...lines] = text.trim().split(/\r?\n/);
+  const cols = head.split(',');
+  return lines.map(l => {
+    const v = l.split(','), o = {};
+    cols.forEach((c, i) => o[c] = v[i] === '' || v[i] === undefined ? null : v[i]);
+    for (const k of ['lat','lon','acc','speed','ping','down','up','bytes']) if (o[k] != null) o[k] = +o[k];
+    o.t = Date.parse(o.t); return o;
+  });
+}
+function parseGeo(text) {
+  const j = JSON.parse(text);
+  if (Array.isArray(j)) return j;
+  return (j.features || []).map(f => ({ ...f.properties,
+    lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
+    t: f.properties.t ?? Date.parse(f.properties.time) }));
+}
+$('file').onchange = async e => {
+  let imported = [];
+  for (const f of e.target.files) {
+    const txt = await f.text();
+    imported.push(...(f.name.endsWith('.csv') ? parseCsv(txt) : parseGeo(txt)));
+  }
+  // Duplikate (gleicher Zeitstempel) zusammenführen
+  const m = new Map(all.map(p => [p.t, p])); imported.forEach(p => m.set(p.t, p));
+  all = [...m.values()].filter(p => !isNaN(p.t));
+  if (confirm(`${imported.length} Messungen importiert. Auch auf diesem Gerät dauerhaft speichern?`))
+    localStorage.setItem(STORE_KEY, JSON.stringify(all));
+  srcLabel = 'inkl. Import'; fitted = false; render();
+};
+
+// ---------- Demo ----------
+$('demo').onclick = () => {
+  // fiktive Fahrt durch Zürich mit einem Funkloch
+  const pts = [], t0 = Date.now() - 3 * 86400000;
+  for (let i = 0; i < 400; i++) {
+    const a = i / 400 * Math.PI * 2;
+    const lat = 47.376 + 0.03 * Math.sin(a) + (Math.random()-.5)*0.002;
+    const lon = 8.541 + 0.05 * Math.cos(a) + (Math.random()-.5)*0.002;
+    const hole = Math.abs(a - 2) < 0.3, weak = Math.abs(a - 4.5) < 0.5;
+    const fail = hole && Math.random() < .6 ? 'Timeout' : null;
+    const down = fail ? 0 : hole ? Math.random()*1.5 : weak ? 1 + Math.random()*6 : 15 + Math.random()*90;
+    pts.push({ t: t0 + i * 600000, lat, lon, acc: 5 + Math.random()*40, speed: Math.random() < .5 ? 12 : Math.random()*2,
+      ping: fail ? null : 25 + Math.random()*(hole?300:40), down, up: fail ? null : down * (0.2 + Math.random()*0.3),
+      bytes: 1270000, fail });
+  }
+  all = pts; srcLabel = 'DEMO-Daten (nicht gespeichert)'; fitted = false; render();
+};
+
+render();
+</script>
+</body>
+</html>

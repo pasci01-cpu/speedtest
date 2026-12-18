@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Netzmesser">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Netzmesser</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --bg:#111827; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family: -apple-system, system-ui, Segoe UI, Roboto, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  #map { flex:1; min-height:40vh; margin-top:env(safe-area-inset-top); }
+  a.dash { position:absolute; z-index:1000; left:10px; top:calc(10px + env(safe-area-inset-top));
+    background:#111827; color:#fff; padding:8px 12px; border-radius:8px; text-decoration:none;
+    font-size:14px; font-weight:600; box-shadow:0 2px 6px rgba(0,0,0,.4); }
+  #panel { background:var(--panel); padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:10px 14px;
+    font-size:15px; font-weight:600; }
+  button.sec { background:#374151; }
+  button.stop { background:#dc2626; }
+  #status { font-size:13px; color:var(--mut); }
+  #last { font-size:22px; font-weight:700; }
+  .kpi { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; text-align:center; }
+  .kpi div { background:#111827; border-radius:8px; padding:6px 2px; }
+  .kpi b { display:block; font-size:17px; }
+  .kpi span { font-size:11px; color:var(--mut); }
+  details { font-size:14px; }
+  label { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:6px 0; }
+  input, select { background:#111827; color:var(--fg); border:1px solid #374151; border-radius:6px;
+    padding:6px; width:110px; font-size:14px; }
+  input[type=checkbox] { width:auto; }
+  .legend { background:rgba(17,24,39,.85); color:#fff; padding:6px 8px; border-radius:6px;
+    font-size:12px; line-height:1.5; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; }
+  .hint { font-size:12px; color:var(--mut); }
+</style>
+</head>
+<body>
+<a class="dash" href="dashboard.html">📊 Dashboard</a>
+<div id="map"></div>
+<div id="panel">
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <div id="last">–</div>
+      <div id="status">Bereit. Auf „Start" tippen.</div>
+    </div>
+    <button id="toggle">▶ Start</button>
+  </div>
+  <div class="kpi">
+    <div><b id="kCount">0</b><span>Messungen</span></div>
+    <div><b id="kMed">–</b><span>Median ↓ Mbit/s</span></div>
+    <div><b id="kBad">0%</b><span>schlecht/aus</span></div>
+    <div><b id="kData">0 MB</b><span>Datenverbr.</span></div>
+  </div>
+  <details>
+    <summary>Einstellungen & Export</summary>
+    <label>Intervall (Sekunden) <input id="sInterval" type="number" min="10" value="60"></label>
+    <label>Download-Grösse
+      <select id="sDown">
+        <option value="250000">250 KB (sparsam)</option>
+        <option value="1000000" selected>1 MB</option>
+        <option value="5000000">5 MB (genauer)</option>
+        <option value="10000000">10 MB</option>
+      </select></label>
+    <label>Upload messen
+      <select id="sUp">
+        <option value="0">aus</option>
+        <option value="250000" selected>250 KB</option>
+        <option value="1000000">1 MB</option>
+      </select></label>
+    <label>Nur messen, wenn ≥ x Meter bewegt (0 = immer) <input id="sDist" type="number" min="0" value="0"></label>
+    <label>Timeout pro Test (Sekunden) <input id="sTimeout" type="number" min="5" value="15"></label>
+    <div class="hint" id="estimate"></div>
+    <div class="row">
+      <button class="sec" id="btnNow">Jetzt messen</button>
+      <button class="sec" id="btnCsv">CSV export</button>
+      <button class="sec" id="btnJson">GeoJSON export</button>
+      <button class="sec" id="btnClear">Daten löschen</button>
+    </div>
+    <div class="hint">
+      ⚠️ Im WLAN deaktivieren – sonst misst du das WLAN, nicht Salt.<br>
+      Der Bildschirm bleibt während der Messung an (Wake Lock). iOS pausiert die Messungen, sobald die App im Hintergrund ist oder gesperrt wird.
+    </div>
+  </details>
+</div>
+
+<script>
+const STORE_KEY = 'netzmesser.v1';
+const CF = 'https://speed.cloudflare.com';
+
+// ---------- State ----------
+let points = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+let running = false, timer = null, watchId = null, wakeLock = null, busy = false;
+let pos = null, lastTestPos = null, lastTestTime = 0, meMarker = null, accCircle = null;
+
+const $ = id => document.getElementById(id);
+const settings = () => ({
+  interval: Math.max(10, +$('sInterval').value || 60) * 1000,
+  down: +$('sDown').value,
+  up: +$('sUp').value,
+  dist: +$('sDist').value || 0,
+  timeout: Math.max(5, +$('sTimeout').value || 15) * 1000,
+});
+// persist settings
+['sInterval','sDown','sUp','sDist','sTimeout'].forEach(id => {
+  const v = localStorage.getItem('nm.' + id); if (v !== null) $(id).value = v;
+  $(id).addEventListener('change', () => { localStorage.setItem('nm.' + id, $(id).value); updateEstimate(); restartTimer(); });
+});
+
+// ---------- Map ----------
+const map = L.map('map', { zoomControl: false }).setView([46.8, 8.2], 8);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© OpenStreetMap'
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+const legend = L.control({ position: 'topright' });
+legend.onAdd = () => {
+  const d = L.DomUtil.create('div', 'legend');
+  d.innerHTML = [
+    ['#6b7280','keine Verbindung'], ['#dc2626','< 1 Mbit/s'], ['#f97316','1–5'],
+    ['#eab308','5–20'], ['#84cc16','20–50'], ['#16a34a','> 50']
+  ].map(([c,t]) => `<div><span class="dot" style="background:${c}"></span>${t}</div>`).join('');
+  return d;
+};
+legend.addTo(map);
+
+function color(p) {
+  if (p.fail || p.down == null) return '#6b7280';
+  const d = p.down;
+  return d < 1 ? '#dc2626' : d < 5 ? '#f97316' : d < 20 ? '#eab308' : d < 50 ? '#84cc16' : '#16a34a';
+}
+function fmt(n, d = 1) { return n == null ? '–' : n.toFixed(d); }
+function addMarker(p) {
+  if (p.lat == null) return;
+  L.circleMarker([p.lat, p.lon], {
+    radius: 8, color: '#000', weight: 1, fillColor: color(p), fillOpacity: .85
+  }).bindPopup(
+    `<b>${new Date(p.t).toLocaleString('de-CH')}</b><br>` +
+    (p.fail ? `❌ ${p.fail}<br>` : '') +
+    `↓ ${fmt(p.down)} Mbit/s<br>↑ ${fmt(p.up)} Mbit/s<br>Ping ${fmt(p.ping,0)} ms<br>` +
+    `GPS ±${fmt(p.acc,0)} m` + (p.speed != null ? `, ${fmt(p.speed*3.6,0)} km/h` : '') +
+    (p.net ? `<br>Netz (Browser): ${p.net}` : '')
+  ).addTo(layer);
+}
+function redraw() {
+  layer.clearLayers(); points.forEach(addMarker); updateStats();
+  const ll = points.filter(p => p.lat != null).map(p => [p.lat, p.lon]);
+  if (ll.length) map.fitBounds(ll, { padding: [30, 30], maxZoom: 16 });
+}
+
+// ---------- Stats ----------
+function updateStats() {
+  $('kCount').textContent = points.length;
+  const ds = points.filter(p => !p.fail && p.down != null).map(p => p.down).sort((a,b)=>a-b);
+  $('kMed').textContent = ds.length ? fmt(ds[Math.floor(ds.length/2)]) : '–';
+  const bad = points.filter(p => p.fail || p.down == null || p.down < 1).length;
+  $('kBad').textContent = points.length ? Math.round(bad / points.length * 100) + '%' : '0%';
+  const bytes = points.reduce((s,p) => s + (p.bytes || 0), 0);
+  $('kData').textContent = (bytes / 1e6).toFixed(bytes > 1e8 ? 0 : 1) + ' MB';
+}
+function updateEstimate() {
+  const s = settings();
+  const perTest = s.down + s.up + 20000;
+  const perHour = perTest * (3600000 / s.interval) / 1e6;
+  $('estimate').textContent = `≈ ${perHour.toFixed(0)} MB pro Stunde bei Dauerbetrieb (ohne Distanzfilter).`;
+}
+
+// ---------- Speed test ----------
+async function withTimeout(ms, fn) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fn(ctl.signal); } finally { clearTimeout(t); }
+}
+async function measurePing(signal) {
+  const times = [];
+  for (let i = 0; i < 4; i++) {
+    const t0 = performance.now();
+    const r = await fetch(`${CF}/__down?bytes=0&r=${Math.random()}`, { cache: 'no-store', signal });
+    await r.arrayBuffer();
+    times.push(performance.now() - t0);
+  }
+  times.shift(); // erste Anfrage enthält Verbindungsaufbau (DNS/TLS)
+  times.sort((a,b)=>a-b);
+  return times[Math.floor(times.length/2)];
+}
+async function measureDown(bytes, signal) {
+  const r = await fetch(`${CF}/__down?bytes=${bytes}&r=${Math.random()}`, { cache: 'no-store', signal });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const reader = r.body.getReader();
+  let got = 0, t0 = null;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (t0 === null) t0 = performance.now(); // ab erstem Byte messen (ohne Latenz)
+    got += value.length;
+  }
+  const dt = (performance.now() - t0) / 1000;
+  return { mbps: got * 8 / Math.max(dt, 0.001) / 1e6, bytes: got };
+}
+async function measureUp(bytes, signal) {
+  const body = new Uint8Array(bytes);
+  crypto.getRandomValues(body.subarray(0, Math.min(bytes, 65536)));
+  const t0 = performance.now();
+  const r = await fetch(`${CF}/__up?r=${Math.random()}`, { method: 'POST', body, cache: 'no-store', signal });
+  await r.text();
+  const dt = (performance.now() - t0) / 1000;
+  return { mbps: bytes * 8 / Math.max(dt, 0.001) / 1e6, bytes };
+}
+function netInfo() {
+  const c = navigator.connection;
+  if (!c) return null;
+  return [c.type, c.effectiveType, c.downlink ? c.downlink + 'Mb' : null].filter(Boolean).join(' / ');
+}
+
+async function runTest(force = false) {
+  if (busy) return;
+  const s = settings();
+  if (!force && s.dist > 0 && lastTestPos && pos &&
+      distance(lastTestPos, pos) < s.dist && Date.now() - lastTestTime < 5 * 60000) {
+    setStatus(`Übersprungen – weniger als ${s.dist} m bewegt.`);
+    return;
+  }
+  busy = true;
+  const p = {
+    t: Date.now(),
+    lat: pos?.lat ?? null, lon: pos?.lon ?? null, acc: pos?.acc ?? null, speed: pos?.speed ?? null,
+    ping: null, down: null, up: null, bytes: 0, net: netInfo(), fail: null
+  };
+  try {
+    if (!navigator.onLine) throw new Error('offline');
+    setStatus('Messe Ping…');
+    p.ping = await withTimeout(s.timeout, measurePing);
+    setStatus('Messe Download…');
+    const d = await withTimeout(s.timeout, sig => measureDown(s.down, sig));
+    p.down = d.mbps; p.bytes += d.bytes;
+    if (s.up > 0) {
+      setStatus('Messe Upload…');
+      const u = await withTimeout(s.timeout, sig => measureUp(s.up, sig));
+      p.up = u.mbps; p.bytes += u.bytes;
+    }
+  } catch (e) {
+    p.fail = e.name === 'AbortError' ? 'Timeout' : (e.message || 'Fehler');
+    if (p.down == null) p.down = 0;
+  }
+  p.bytes += 20000; // Overhead Ping/Header grob
+  points.push(p);
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(points)); }
+  catch { setStatus('⚠️ Speicher voll – bitte exportieren & löschen'); }
+  addMarker(p); updateStats();
+  lastTestPos = pos; lastTestTime = Date.now();
+  $('last').textContent = p.fail
+    ? `❌ ${p.fail}`
+    : `↓ ${fmt(p.down)}  ↑ ${fmt(p.up)} Mbit/s · ${fmt(p.ping,0)} ms`;
+  $('last').style.color = color(p);
+  setStatus(`Letzte Messung ${new Date(p.t).toLocaleTimeString('de-CH')}` +
+    (p.lat == null ? ' (ohne GPS!)' : ` · GPS ±${fmt(p.acc,0)} m`));
+  busy = false;
+}
+
+// ---------- Geo ----------
+function distance(a, b) {
+  const R = 6371000, r = x => x * Math.PI / 180;
+  const dLat = r(b.lat - a.lat), dLon = r(b.lon - a.lon);
+  const h = Math.sin(dLat/2)**2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLon/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function startGeo() {
+  if (!navigator.geolocation) { setStatus('Kein GPS verfügbar'); return; }
+  watchId = navigator.geolocation.watchPosition(g => {
+    pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy, speed: g.coords.speed };
+    const ll = [pos.lat, pos.lon];
+    if (!meMarker) {
+      meMarker = L.circleMarker(ll, { radius: 6, color: '#fff', weight: 2, fillColor: '#3b82f6', fillOpacity: 1 }).addTo(map);
+      accCircle = L.circle(ll, { radius: pos.acc, color: '#3b82f6', weight: 1, fillOpacity: .1 }).addTo(map);
+      map.setView(ll, 15);
+    } else { meMarker.setLatLng(ll); accCircle.setLatLng(ll).setRadius(pos.acc); }
+  }, err => setStatus('GPS-Fehler: ' + err.message), { enableHighAccuracy: true, maximumAge: 5000 });
+}
+
+// ---------- Run control ----------
+async function requestWake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && running) { requestWake(); runTest(); }
+});
+function restartTimer() {
+  if (!running) return;
+  clearInterval(timer);
+  timer = setInterval(runTest, settings().interval);
+}
+async function start() {
+  running = true;
+  $('toggle').textContent = '■ Stop'; $('toggle').className = 'stop';
+  startGeo(); await requestWake();
+  setStatus('Warte auf GPS…');
+  setTimeout(runTest, 3000); // kurz auf ersten GPS-Fix warten
+  restartTimer();
+}
+function stop() {
+  running = false; clearInterval(timer);
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = null; wakeLock?.release?.(); wakeLock = null;
+  $('toggle').textContent = '▶ Start'; $('toggle').className = '';
+  setStatus('Gestoppt.');
+}
+function setStatus(t) { $('status').textContent = t; }
+
+$('toggle').onclick = () => running ? stop() : start();
+$('btnNow').onclick = () => { if (!pos && watchId == null) startGeo(); runTest(true); };
+$('btnClear').onclick = () => {
+  if (confirm('Alle Messungen löschen?')) { points = []; localStorage.removeItem(STORE_KEY); redraw(); }
+};
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+}
+$('btnCsv').onclick = () => {
+  const cols = ['t','lat','lon','acc','speed','ping','down','up','bytes','net','fail'];
+  const rows = points.map(p => cols.map(c => c === 't' ? new Date(p.t).toISOString() : (p[c] ?? '')).join(','));
+  download('netzmesser.csv', [cols.join(','), ...rows].join('\n'), 'text/csv');
+};
+$('btnJson').onclick = () => {
+  const fc = { type: 'FeatureCollection', features: points.filter(p => p.lat != null).map(p => ({
+    type: 'Feature', geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+    properties: { ...p, time: new Date(p.t).toISOString() }
+  })) };
+  download('netzmesser.geojson', JSON.stringify(fc), 'application/geo+json');
+};
+
+updateEstimate(); redraw();
+</script>
+</body>
+</html>
