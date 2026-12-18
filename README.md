@@ -17,6 +17,31 @@ So sieht man auf einer Karte, wo das Netz (z.B. spusu / Salt) gut oder schlecht 
 > *Einstellungen → Anzeige & Helligkeit → Automatische Sperre → Nie*. Nach einer Pause zeigt die App an,
 > wie lange nicht gemessen wurde – diese Lücken sind **keine** Funklöcher.
 
+## Funktionen
+**Messen (`index.html`)**
+- Messung im eingestellten Intervall (Standard 60 s), optional nur nach x Metern Bewegung
+- Timeouts / keine Verbindung werden als Funkloch (grau) gespeichert
+- Live-Karte, Datenverbrauch, Tageslimit, Export als CSV / GeoJSON, automatische Cloud-Sicherung
+
+**Dashboard (`dashboard.html`)**
+- Kennzahlen: Ø/Median ↓/↑/Ping, schlechteste 10 %, Anteil Ausfälle, Datenverbrauch
+- Karte als Raster (Median pro Zelle), Einzelpunkte oder nur Funklöcher
+- Diagramme: Verlauf, Verteilung, nach Tageszeit, nach Bewegung
+- Liste der schlechtesten Orte, Filter nach Zeitraum / GPS-Genauigkeit / Bewegung / Quelle
+- Import von CSV/GeoJSON, Demo-Daten, „live"-Aktualisierung jede Minute
+
+**Fahrten (im Dashboard)**
+- Messungen werden automatisch in Fahrten aufgeteilt (neue Fahrt nach Pause > 10 min, einstellbar)
+- Liste: Start → Ziel (Ortsnamen via OpenStreetMap), Dauer, km, Ø/Median ↓ und ↑,
+  Anzahl und Dauer der Funklöcher, Qualitätsbalken (gut / < 5 Mbit/s / Funkloch)
+- Detailansicht: Kennzahlen, Streckenprofil (Download entlang der km), Funklöcher mit Ort,
+  Dauer und Länge; Karte zeigt die Strecke farbig mit nummerierten Funklöchern
+- Funkloch = aufeinanderfolgende Messungen mit Ausfall oder < 1 Mbit/s
+
+**nPerf-Überlagerung (beide Karten, unten links)**
+- nPerf-Netzabdeckung (2G–5G) oder -Download für Salt, Sunrise oder Swisscom über die Karte legen
+- Daten © nPerf, nur privat (inoffizielle Einbindung der öffentlichen nPerf-Kacheln)
+
 ## Cloud-Sicherung (optional)
 Messungen werden automatisch (max. 1× pro Minute und beim Verlassen der App) in das **private**
 Repo `pasci01-cpu/speedtest-data` geschrieben: `data/<gerät>/<YYYY-MM-DD>.json`.
