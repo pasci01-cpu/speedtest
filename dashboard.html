@@ -7,6 +7,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
+<link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Netzmesser – Dashboard</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -21,13 +25,50 @@
   body { margin:0; background:var(--bg); color:var(--fg);
     font-family:-apple-system, system-ui, Segoe UI, Roboto, sans-serif;
     padding:calc(8px + env(safe-area-inset-top)) 10px calc(20px + env(safe-area-inset-bottom)); }
-  header { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
-  h1 { font-size:20px; margin:6px 0; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:6px 2px 4px; }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .logo { width:42px; height:42px; border-radius:10px; display:block;
+    box-shadow:0 0 0 1px #334155, 0 4px 14px rgba(0,0,0,.35); }
+  h1 { font-size:20px; margin:0; letter-spacing:-.01em; }
+  .sub { font-size:12px; color:var(--mut); margin-top:2px; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .btn.ghost, button.ghost { background:transparent; border:1px solid #334155; color:#cbd5e1; }
+  .btn.ghost:hover, button.ghost:hover { background:#1e293b; }
+  a.btn, label.btn { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+
+  .toolbar { display:flex; flex-wrap:wrap; gap:14px 18px; align-items:flex-end; padding:12px 14px; }
+  .group { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+  .group + .group { padding-left:18px; border-left:1px solid #334155; }
+  @media (max-width:700px) { .group + .group { padding-left:0; border-left:0; padding-top:12px; border-top:1px solid #334155; width:100%; } }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field > span { font-size:10.5px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#7c8aa0; }
+  select { appearance:none; -webkit-appearance:none; cursor:pointer; padding:8px 30px 8px 11px; min-width:96px;
+    background:#111827 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
+    border:1px solid #334155; transition:border-color .15s; }
+  select:hover { border-color:#475569; }
+  select:focus { outline:none; border-color:var(--acc); box-shadow:0 0 0 3px rgba(59,130,246,.25); }
+  select.sm { padding:3px 26px 3px 8px; min-width:0; font-size:12px; background-position:right 7px center; }
+  .switch { display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:14px; height:36px; user-select:none; }
+  .switch input { display:none; }
+  .switch i { width:38px; height:22px; border-radius:11px; background:#374151; position:relative; transition:background .2s; }
+  .switch i::after { content:''; position:absolute; left:3px; top:3px; width:16px; height:16px; border-radius:50%;
+    background:#fff; transition:transform .2s; }
+  .switch input:checked + i { background:#16a34a; }
+  .switch input:checked + i::after { transform:translateX(16px); }
+  .status { display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; align-items:center; }
+  .chip { display:inline-flex; align-items:center; gap:6px; background:#111827; border:1px solid #2b3647;
+    border-radius:999px; padding:5px 10px; font-size:12px; color:#cbd5e1; white-space:nowrap; }
+  .chip b { color:#fff; font-weight:600; }
+  .chip .led { width:8px; height:8px; border-radius:50%; background:#6b7280; }
+  .chip .led.ok { background:#22c55e; box-shadow:0 0 6px #22c55e; }
+  .chip .led.err { background:#ef4444; }
+  .chip .led.busy { background:#eab308; }
   h2 { font-size:15px; margin:0 0 8px; color:#e5e7eb; }
   a.btn, label.btn, button, select, input { background:#374151; color:#fff; border:0; border-radius:8px;
-    padding:8px 12px; font-size:14px; text-decoration:none; }
+    padding:8px 12px; font-size:14px; text-decoration:none; font-family:inherit; }
+  button { cursor:pointer; }
   a.btn.pri { background:var(--acc); font-weight:600; }
-  .card { background:var(--panel); border-radius:12px; padding:12px; margin:10px 0; }
+  .card { background:var(--panel); border:1px solid #2b3647; border-radius:14px; padding:12px; margin:10px 0; }
   .grid { display:grid; gap:10px; grid-template-columns:1fr; }
   @media (min-width:900px) { .grid.two { grid-template-columns:1fr 1fr; } }
   .kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(105px,1fr)); gap:8px; }
@@ -35,7 +76,6 @@
   .kpis b { display:block; font-size:20px; }
   .kpis span { font-size:11px; color:var(--mut); }
   #map { height:55vh; min-height:320px; border-radius:10px; }
-  .filters { display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:13px; }
   .seg button.on { background:var(--acc); }
   .legend { background:rgba(17,24,39,.85); color:#fff; padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.5; }
   .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; }
@@ -55,46 +95,53 @@
 </head>
 <body>
 <header>
-  <h1>📊 Netzmesser Dashboard</h1>
-  <div style="display:flex;gap:6px;flex-wrap:wrap">
+  <div class="brand">
+    <img class="logo" src="icon-180.png" alt="">
+    <div><h1>Netzmesser</h1><div class="sub">Dashboard · Mobilfunk-Qualität unterwegs</div></div>
+  </div>
+  <div class="actions">
     <a class="btn pri" href="index.html">📡 Messen</a>
-    <label class="btn" style="cursor:pointer">📂 Import<input id="file" type="file" accept=".csv,.json,.geojson" multiple hidden></label>
-    <button id="demo">Demo-Daten</button>
+    <label class="btn ghost">📂 Import<input id="file" type="file" accept=".csv,.json,.geojson" multiple hidden></label>
+    <button id="demo" class="ghost">✨ Demo</button>
   </div>
 </header>
 
-<div class="card filters">
-  Zeitraum
-  <select id="fRange">
-    <option value="all">alles</option>
-    <option value="1">heute</option>
-    <option value="7">7 Tage</option>
-    <option value="30">30 Tage</option>
-  </select>
-  GPS-Genauigkeit
-  <select id="fAcc">
-    <option value="1e9" selected>alle</option>
-    <option value="50">≤ 50 m</option>
-    <option value="100">≤ 100 m</option>
-    <option value="500">≤ 500 m</option>
-    <option value="1000">≤ 1 km</option>
-  </select>
-  Bewegung
-  <select id="fMove">
-    <option value="all">alle</option>
-    <option value="still">stehend (&lt; 2 km/h)</option>
-    <option value="walk">zu Fuss (2–8)</option>
-    <option value="drive">Fahrzeug (&gt; 8)</option>
-  </select>
-  Quelle
-  <select id="fSrc">
-    <option value="both">Cloud + dieses Gerät</option>
-    <option value="cloud">nur Cloud</option>
-    <option value="local">nur dieses Gerät</option>
-  </select>
-  <label style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="fLive" style="width:auto"> live (jede Minute)</label>
-  <button id="cloudCfg">☁️ Cloud-Token</button>
-  <span class="hint" id="src"></span>
+<div class="card toolbar">
+  <div class="group">
+    <label class="field"><span>Zeitraum</span>
+      <select id="fRange">
+        <option value="all">alles</option>
+        <option value="1">heute</option>
+        <option value="7">7 Tage</option>
+        <option value="30">30 Tage</option>
+      </select></label>
+    <label class="field"><span>GPS-Genauigkeit</span>
+      <select id="fAcc">
+        <option value="1e9" selected>alle</option>
+        <option value="50">≤ 50 m</option>
+        <option value="100">≤ 100 m</option>
+        <option value="500">≤ 500 m</option>
+        <option value="1000">≤ 1 km</option>
+      </select></label>
+    <label class="field"><span>Bewegung</span>
+      <select id="fMove">
+        <option value="all">alle</option>
+        <option value="still">stehend (&lt; 2 km/h)</option>
+        <option value="walk">zu Fuss (2–8)</option>
+        <option value="drive">Fahrzeug (&gt; 8)</option>
+      </select></label>
+  </div>
+  <div class="group">
+    <label class="field"><span>Quelle</span>
+      <select id="fSrc">
+        <option value="both">Cloud + dieses Gerät</option>
+        <option value="cloud">nur Cloud</option>
+        <option value="local">nur dieses Gerät</option>
+      </select></label>
+    <label class="switch" title="Daten jede Minute neu laden"><input type="checkbox" id="fLive"><i></i>Live</label>
+    <button id="cloudCfg" class="ghost">☁️ Token</button>
+  </div>
+  <div class="status" id="src"></div>
 </div>
 
 <div id="hiddenMsg" class="card hint" style="color:#fbbf24" hidden></div>
@@ -143,7 +190,7 @@
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
       <h2>🚆 Fahrten</h2>
       <span class="hint">neue Fahrt nach Pause von mehr als
-        <select id="tripGap" style="padding:2px 4px"><option value="5">5 min</option><option value="10" selected>10 min</option>
+        <select id="tripGap" class="sm"><option value="5">5 min</option><option value="10" selected>10 min</option>
         <option value="20">20 min</option><option value="30">30 min</option><option value="60">1 h</option></select></span>
     </div>
     <div class="hint" style="margin:4px 0 8px">Funkloch = Ausfall oder &lt; 1 Mbit/s, aufeinanderfolgende Messungen zusammengefasst. Zeile antippen für Details.</div>
@@ -163,7 +210,7 @@
     </div>
     <div id="map"></div>
     <div class="hint" style="margin-top:6px">
-      Raster: Fläche wird in Zellen von ca. <select id="cell" style="padding:2px 4px">
+      Raster: Fläche wird in Zellen von ca. <select id="cell" class="sm">
         <option value="100">100 m</option><option value="250" selected>250 m</option>
         <option value="500">500 m</option><option value="1000">1 km</option></select>
       eingeteilt. Farbe = Median-Download, Deckkraft = Anzahl Messungen.
@@ -210,7 +257,7 @@ function rebuild() {
 }
 async function loadCloud() {
   if (!NmSync.enabled()) { cloudMsg = 'kein Token'; return; }
-  cloudMsg = 'lädt…'; rebuild(); $('src').textContent = srcLabel;
+  cloudMsg = 'lädt…'; rebuild(); $('src').innerHTML = statusChips(all);
   try {
     cloudPts = await NmSync.pull();
     cloudMsg = 'Stand ' + new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
@@ -411,6 +458,22 @@ function drawRecent(pts) {
   });
 }
 
+// ---------- Status-Chips ----------
+function statusChips(pts) {
+  if (demo) return `<span class="chip"><span class="led busy"></span><b>Demo-Daten</b> nicht gespeichert</span>`;
+  const src = $('fSrc').value, out = [];
+  if (src !== 'local') {
+    const led = !NmSync.enabled() ? '' : cloudMsg.startsWith('❌') ? 'err' : cloudMsg.startsWith('lädt') ? 'busy' : 'ok';
+    const txt = !NmSync.enabled() ? 'kein Token' : cloudMsg.startsWith('❌') ? cloudMsg.slice(2)
+      : cloudMsg.startsWith('lädt') ? 'lädt…' : cloudMsg.replace('Stand ', '');
+    out.push(`<span class="chip" title="Cloud"><span class="led ${led}"></span>☁️ <b>${cloudPts.length}</b> ${txt}</span>`);
+  }
+  if (src !== 'cloud') out.push(`<span class="chip" title="auf diesem Gerät gespeichert">📱 <b>${localPts.length}</b> lokal</span>`);
+  if (importPts.length) out.push(`<span class="chip">📂 <b>${importPts.length}</b> importiert</span>`);
+  out.push(`<span class="chip" title="nach Filtern angezeigt">👁 <b>${pts.length}</b>${pts.length < all.length ? ` von ${all.length}` : ''} angezeigt</span>`);
+  return out.join('');
+}
+
 // ---------- Fahrten ----------
 const dur = ms => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m/60)} h ${String(m%60).padStart(2,'0')}`; };
 const hm = t => new Date(t).toLocaleTimeString('de-CH', { hour:'2-digit', minute:'2-digit' });
@@ -502,7 +565,7 @@ function render() {
   rebuild();
   computeTrips();
   const pts = filtered();
-  $('src').textContent = `${srcLabel} → ${pts.length} von ${all.length} angezeigt`;
+  $('src').innerHTML = statusChips(pts);
   const accMax = +$('fAcc').value, hiddenAcc = all.filter(p => p.lat != null && p.acc != null && p.acc > accMax).length;
   const filt = !selTrip && pts.length < all.length;   // bei gewählter Fahrt ist das gewollt
   $('hiddenMsg').hidden = !(all.length && filt);
