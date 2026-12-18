@@ -12,12 +12,23 @@
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
+<script>
+// Update-Check: iOS (v.a. Home-Bildschirm-Apps) hält alte Versionen lange im Cache.
+// Ist eine neuere Version online, einmalig mit neuer URL laden (umgeht den Cache).
+const APP_VERSION = '20261218-1203';
+fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
+  if (j.v && j.v !== APP_VERSION && !sessionStorage.getItem('nm.upd.' + j.v)) {
+    sessionStorage.setItem('nm.upd.' + j.v, '1');
+    location.replace(location.pathname + '?v=' + j.v + location.hash);
+  }
+}).catch(() => {});
+</script>
 <title>Netzmesser – Dashboard</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="nperf.js"></script>
-<script src="sync.js"></script>
-<script src="trips.js"></script>
+<script src="nperf.js?v=20261218-1203"></script>
+<script src="sync.js?v=20261218-1203"></script>
+<script src="trips.js?v=20261218-1203"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root { --bg:#0b1220; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
@@ -91,6 +102,85 @@
   .trip-head h2 { font-size:17px; margin:0; }
   .bar { display:inline-block; height:8px; border-radius:4px; vertical-align:middle; }
   .scroll { overflow-x:auto; }
+  .mob { display:none; }
+  .dev { display:block; font-size:12px; color:var(--mut); }
+  .seg { display:inline-flex; background:#111827; border:1px solid #2b3647; border-radius:10px; padding:3px; gap:2px; }
+  .seg button { background:transparent; padding:6px 12px; border-radius:7px; color:#cbd5e1; }
+  .seg button.on { background:var(--acc); color:#fff; }
+
+  /* ---------- Smartphone ---------- */
+  @media (max-width:700px) {
+    body { padding:calc(6px + env(safe-area-inset-top)) 8px calc(16px + env(safe-area-inset-bottom)); font-size:14px; }
+    .card { padding:10px; margin:8px 0; border-radius:12px; }
+    h2 { font-size:14px; }
+    header { padding:2px 0; gap:8px; }
+    .brand { gap:9px; }
+    .logo { width:34px; height:34px; border-radius:8px; }
+    h1 { font-size:18px; }
+    .sub, .lbl { display:none; }
+    .actions { gap:6px; }
+    .actions .btn, .actions button { padding:8px 11px; }
+
+    /* Filter einklappen */
+    .mob { display:inline-flex; }
+    .toolbar { padding:8px; gap:8px; align-items:center; }
+    .toolbar .status { margin-left:0; flex:1; order:0; gap:5px; }
+    #fToggle { order:1; padding:7px 10px; white-space:nowrap; }
+    #fToggle.active { border-color:var(--acc); color:#93c5fd; }
+    .toolbar .group { display:none; }
+    .toolbar.open .group { display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%; order:2;
+      padding:10px 0 0 !important; border:0 !important; border-top:1px solid #334155 !important; }
+    .toolbar.open .group select { width:100%; min-width:0; }
+    .toolbar .switch { height:auto; }
+    .chip { padding:4px 8px; font-size:11.5px; }
+
+    /* Kennzahlen kompakt, 3 pro Zeile */
+    .kpis { grid-template-columns:repeat(3,1fr); gap:6px; }
+    .kpis div { padding:7px 4px; border-radius:9px; }
+    .kpis b { font-size:17px; }
+    .kpis span { font-size:10.5px; line-height:1.25; display:block; }
+    .kpis .opt { display:none; }
+
+    /* Karte */
+    #map { height:62vh; min-height:300px; border-radius:10px; margin:0 -2px; }
+    .seg { width:100%; margin-top:6px; }
+    .seg button { flex:1; padding:7px 4px; }
+    .leaflet-control-zoom { display:none; }
+    .legend { font-size:10px; line-height:1.35; padding:4px 6px; }
+    .legend .dot { width:8px; height:8px; }
+    .nperf-ctl { max-width:160px !important; font-size:11px !important; }
+
+    canvas { max-height:200px; }
+    .grid { gap:0; }
+    .trip-head h2 { font-size:15px; }
+
+    /* Tabellen als Karten */
+    table.cards, table.cards tbody { display:block; }
+    table.cards thead { display:none; }
+    table.cards tr { display:grid; grid-template-columns:repeat(var(--cols,3),1fr); gap:8px 10px;
+      background:#111827; border:1px solid #2b3647; border-radius:11px; padding:10px 11px; margin-bottom:8px; }
+    table.cards tr.sel { border-color:var(--acc); background:#132340; }
+    table.cards tr.sel td { background:transparent; }
+    table.cards td { border:0; padding:0; text-align:left !important; font-size:14px; min-width:0; }
+    table.cards td::before { content:attr(data-label); display:block; font-size:10px; font-weight:600;
+      letter-spacing:.05em; text-transform:uppercase; color:#7c8aa0; margin-bottom:1px; }
+    table.cards td.full { grid-column:1 / -1; order:-1; }
+    table.cards td.full::before, table.cards td.nolabel::before { display:none; }
+    table.cards td.last { grid-column:1 / -1; order:99; }
+    table.cards td.title { font-size:15px; font-weight:600; }
+    table.cards td.hide { display:none; }
+    table.cards td.meta { font-size:12px; color:var(--mut); }
+    table.cards td.meta .dev { display:inline; }
+    table.cards td.meta .dev::before { content:' · '; }
+    #tripTbl td { font-size:13.5px; }
+    #tripTbl tr { grid-template-columns:.85fr .75fr .75fr .75fr 1.25fr; gap:8px 8px; }
+    #tripTbl td::before { font-size:9.5px; }
+    .chip.zero { display:none; }
+    table.cards td[colspan] { grid-column:1 / -1; }
+    table.cards td[colspan]::before { display:none; }
+    table.compact .hide-m { display:none; }
+    table.compact td, table.compact th { padding:6px 3px; font-size:12.5px; }
+  }
 </style>
 </head>
 <body>
@@ -100,13 +190,14 @@
     <div><h1>Netzmesser</h1><div class="sub">Dashboard · Mobilfunk-Qualität unterwegs</div></div>
   </div>
   <div class="actions">
-    <a class="btn pri" href="index.html">📡 Messen</a>
-    <label class="btn ghost">📂 Import<input id="file" type="file" accept=".csv,.json,.geojson" multiple hidden></label>
-    <button id="demo" class="ghost">✨ Demo</button>
+    <a class="btn pri" href="index.html">📡 <span>Messen</span></a>
+    <label class="btn ghost" title="Import">📂 <span class="lbl">Import</span><input id="file" type="file" accept=".csv,.json,.geojson" multiple hidden></label>
+    <button id="demo" class="ghost" title="Demo-Daten">✨ <span class="lbl">Demo</span></button>
   </div>
 </header>
 
-<div class="card toolbar">
+<div class="card toolbar" id="toolbar">
+  <button id="fToggle" class="ghost mob">⚙️ Filter</button>
   <div class="group">
     <label class="field"><span>Zeitraum</span>
       <select id="fRange">
@@ -145,10 +236,12 @@
 </div>
 
 <div id="hiddenMsg" class="card hint" style="color:#fbbf24" hidden></div>
+<div id="loadMsg" class="card empty" hidden>☁️ Lade Messungen aus der Cloud…</div>
 <div id="emptyMsg" class="card empty" hidden>
-  Noch keine Messungen vorhanden.<br>
-  Starte unter <a href="index.html" style="color:#60a5fa">📡 Messen</a> eine Messung, importiere eine CSV/GeoJSON-Datei
-  lade Demo-Daten oder hinterlege oben unter „☁️ Cloud-Token" den Token, um die Daten vom iPhone zu sehen.
+  Noch keine Messungen vorhanden.<br><br>
+  Starte unter <a href="index.html" style="color:#60a5fa">📡 Messen</a> eine Messung oder hinterlege unter
+  <b>Filter → ☁️ Token</b> den Cloud-Token, um die Daten vom iPhone zu sehen.
+  Zum Ausprobieren: <b>✨ Demo</b>.
 </div>
 
 <div id="tripDetail" class="card" hidden>
@@ -158,12 +251,12 @@
   </div>
   <div class="kpis" style="margin-top:10px">
     <div><b id="tdAvg">–</b><span>Ø ↓ Mbit/s</span></div>
-    <div><b id="tdMed">–</b><span>Median ↓</span></div>
+    <div class="opt"><b id="tdMed">–</b><span>Median ↓</span></div>
     <div><b id="tdUp">–</b><span>Ø ↑ Mbit/s</span></div>
     <div><b id="tdPing">–</b><span>Median Ping ms</span></div>
     <div><b id="tdHoles">–</b><span>Funklöcher</span></div>
     <div><b id="tdHoleTime">–</b><span>ohne brauchbares Netz</span></div>
-    <div><b id="tdWeak">–</b><span>&lt; 5 Mbit/s</span></div>
+    <div class="opt"><b id="tdWeak">–</b><span>&lt; 5 Mbit/s</span></div>
     <div><b id="tdData">–</b><span>Daten</span></div>
   </div>
   <h2 style="margin-top:14px">📈 Streckenprofil</h2>
@@ -179,21 +272,21 @@
     <div><b id="kDown">–</b><span>Median ↓ Mbit/s</span></div>
     <div><b id="kUp">–</b><span>Median ↑ Mbit/s</span></div>
     <div><b id="kPing">–</b><span>Median Ping ms</span></div>
-    <div><b id="kP10">–</b><span>schlechteste 10% ↓</span></div>
+    <div class="opt"><b id="kP10">–</b><span>schlechteste 10% ↓</span></div>
     <div><b id="kFail">–</b><span>ohne Verbindung</span></div>
-    <div><b id="kBad">–</b><span>&lt; 1 Mbit/s</span></div>
+    <div class="opt"><b id="kBad">–</b><span>&lt; 1 Mbit/s</span></div>
     <div><b id="kData">–</b><span>Datenverbrauch</span></div>
-    <div><b id="kPer">–</b><span>Ø pro Messung</span></div>
+    <div class="opt"><b id="kPer">–</b><span>Ø pro Messung</span></div>
   </div></div>
 
   <div class="card" id="tripsCard">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
       <h2>🚆 Fahrten</h2>
-      <span class="hint">neue Fahrt nach Pause von mehr als
+      <span class="hint">neue Fahrt nach Pause &gt;
         <select id="tripGap" class="sm"><option value="5">5 min</option><option value="10" selected>10 min</option>
         <option value="20">20 min</option><option value="30">30 min</option><option value="60">1 h</option></select></span>
     </div>
-    <div class="hint" style="margin:4px 0 8px">Funkloch = Ausfall oder &lt; 1 Mbit/s, aufeinanderfolgende Messungen zusammengefasst. Zeile antippen für Details.</div>
+    <div class="hint" style="margin:4px 0 8px">Funkloch = Ausfall oder &lt; 1 Mbit/s, aufeinanderfolgende Messungen zusammengefasst. Antippen für Details.</div>
     <div class="scroll"><table id="tripTbl"><thead><tr><th>Start</th><th>Strecke</th><th class="n">Dauer</th><th class="n">km</th>
       <th class="n">Messungen</th><th class="n">Ø ↓</th><th class="n">Median ↓</th><th class="n">Ø ↑</th>
       <th class="n">Funklöcher</th><th>Qualität</th></tr></thead><tbody></tbody></table></div>
@@ -203,17 +296,17 @@
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
       <h2>🗺️ Karte</h2>
       <div class="seg" id="mode">
-        <button data-m="grid" class="on">Raster (Median)</button>
-        <button data-m="points">Einzelpunkte</button>
-        <button data-m="fail">Nur Funklöcher</button>
+        <button data-m="grid" class="on">Raster</button>
+        <button data-m="points">Punkte</button>
+        <button data-m="fail">Funklöcher</button>
       </div>
     </div>
     <div id="map"></div>
     <div class="hint" style="margin-top:6px">
-      Raster: Fläche wird in Zellen von ca. <select id="cell" class="sm">
+      Rastergrösse <select id="cell" class="sm">
         <option value="100">100 m</option><option value="250" selected>250 m</option>
         <option value="500">500 m</option><option value="1000">1 km</option></select>
-      eingeteilt. Farbe = Median-Download, Deckkraft = Anzahl Messungen.
+      <span class="lbl">· Farbe = Median-Download, Deckkraft = Anzahl Messungen</span>
     </div>
   </div>
 
@@ -226,8 +319,8 @@
 
   <div class="card">
     <h2>🚨 Schlechteste Orte</h2>
-    <div class="hint" style="margin-bottom:6px">Rasterzellen mit mindestens 2 Messungen, sortiert nach Median-Download. Antippen zum Zoomen.</div>
-    <table id="worst"><thead><tr><th>#</th><th>Ort (Lat/Lon)</th><th class="n">Messungen</th>
+    <div class="hint" style="margin-bottom:6px">Rasterzellen mit mind. 2 Messungen und Median unter 20 Mbit/s oder Ausfällen. Antippen zum Zoomen.</div>
+    <table id="worst"><thead><tr><th>#</th><th>Ort</th><th class="n">Messungen</th>
       <th class="n">Median ↓</th><th class="n">Ausfälle</th><th class="n">Ping</th></tr></thead><tbody></tbody></table>
   </div>
 
@@ -257,7 +350,7 @@ function rebuild() {
 }
 async function loadCloud() {
   if (!NmSync.enabled()) { cloudMsg = 'kein Token'; return; }
-  cloudMsg = 'lädt…'; rebuild(); $('src').innerHTML = statusChips(all);
+  cloudMsg = 'lädt…'; render();
   try {
     cloudPts = await NmSync.pull();
     cloudMsg = 'Stand ' + new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
@@ -433,18 +526,21 @@ function drawKpis(pts) {
   $('kPer').textContent = pts.length ? fmt(b / pts.length / 1e6, 1) + ' MB' : '–';
 }
 function drawWorst(pts) {
-  const cs = cells(pts.filter(p => p.lat != null), +$('cell').value).filter(c => c.n >= 2)
-    .sort((a,b) => a.down - b.down || b.fails - a.fails).slice(0, 10);
+  const max = matchMedia('(max-width:700px)').matches ? 5 : 10;
+  const cs = cells(pts.filter(p => p.lat != null), +$('cell').value)
+    .filter(c => c.n >= 2 && (c.down < 20 || c.fails > 0))             // nur wirklich schlechte Orte
+    .sort((a,b) => a.down - b.down || b.fails - a.fails).slice(0, max);
   const tb = $('worst').querySelector('tbody');
-  tb.innerHTML = cs.length ? '' : '<tr><td colspan="6" class="hint">Noch zu wenig Daten.</td></tr>';
+  tb.innerHTML = cs.length ? '' : '<tr><td colspan="6" class="hint">Keine schlechten Orte (alle Zellen mit ≥ 2 Messungen über 20 Mbit/s) 🎉</td></tr>';
   cs.forEach((c, i) => {
     const tr = document.createElement('tr'); tr.className = 'click';
     tr.innerHTML = `<td>${i+1}</td><td><span class="dot" style="background:${color(c.down, c.fails===c.n)}"></span>` +
-      `${c.lat.toFixed(4)}, ${c.lon.toFixed(4)}</td><td class="n">${c.n}</td><td class="n">${fmt(c.down)}</td>` +
+      `${NmTrips.placeHtml(c.lat, c.lon)}</td><td class="n">${c.n}</td><td class="n">${fmt(c.down)}</td>` +
       `<td class="n">${c.fails}</td><td class="n">${fmt(c.ping,0)}</td>`;
     tr.onclick = () => { map.setView([c.lat, c.lon], 16); $('map').scrollIntoView({ behavior:'smooth' }); };
     tb.appendChild(tr);
   });
+  NmTrips.fillPlaces($('worst'));
 }
 function drawRecent(pts) {
   const tb = $('recent').querySelector('tbody'); tb.innerHTML = '';
@@ -458,6 +554,31 @@ function drawRecent(pts) {
   });
 }
 
+// ---------- Smartphone: Tabellen als Karten ----------
+// cfg: full = Spalten über volle Breite (oben), last = volle Breite (unten), title = hervorgehoben,
+//      hide = auf dem Handy ausblenden, nolabel = ohne Beschriftung, cols = Spalten im Raster
+function cardify(id, cfg) {
+  const tbl = $(id); tbl.classList.add('cards'); tbl.style.setProperty('--cols', cfg.cols || 3);
+  const labels = [...tbl.querySelectorAll('thead th')].map(th => th.textContent.trim());
+  tbl.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => {
+    td.dataset.label = labels[i] || '';
+    for (const k of ['full', 'last', 'title', 'hide', 'nolabel', 'meta']) td.classList.toggle(k, (cfg[k] || []).includes(i));
+  }));
+}
+function mobileLayout() {
+  cardify('tripTbl',   { full: [0, 1], meta: [0], title: [1], last: [9], hide: [4, 6], nolabel: [9], cols: 5 });
+  cardify('tdHoleTbl', { full: [1], title: [1], hide: [4], cols: 3 });
+  cardify('worst',     { full: [1], title: [1], hide: [0], cols: 4 });
+  const rc = $('recent'); rc.classList.add('compact');
+  rc.querySelectorAll('tr').forEach(tr => tr.children[4]?.classList.add('hide-m'));
+}
+$('fToggle').onclick = () => $('toolbar').classList.toggle('open');
+function updateFilterBadge() {
+  const n = ($('fRange').value !== 'all') + ($('fAcc').value !== '1e9') + ($('fMove').value !== 'all') + ($('fSrc').value !== 'both');
+  $('fToggle').textContent = n ? `⚙️ Filter · ${n}` : '⚙️ Filter';
+  $('fToggle').classList.toggle('active', n > 0);
+}
+
 // ---------- Status-Chips ----------
 function statusChips(pts) {
   if (demo) return `<span class="chip"><span class="led busy"></span><b>Demo-Daten</b> nicht gespeichert</span>`;
@@ -468,7 +589,7 @@ function statusChips(pts) {
       : cloudMsg.startsWith('lädt') ? 'lädt…' : cloudMsg.replace('Stand ', '');
     out.push(`<span class="chip" title="Cloud"><span class="led ${led}"></span>☁️ <b>${cloudPts.length}</b> ${txt}</span>`);
   }
-  if (src !== 'cloud') out.push(`<span class="chip" title="auf diesem Gerät gespeichert">📱 <b>${localPts.length}</b> lokal</span>`);
+  if (src !== 'cloud') out.push(`<span class="chip${localPts.length ? '' : ' zero'}" title="auf diesem Gerät gespeichert">📱 <b>${localPts.length}</b> lokal</span>`);
   if (importPts.length) out.push(`<span class="chip">📂 <b>${importPts.length}</b> importiert</span>`);
   out.push(`<span class="chip" title="nach Filtern angezeigt">👁 <b>${pts.length}</b>${pts.length < all.length ? ` von ${all.length}` : ''} angezeigt</span>`);
   return out.join('');
@@ -501,7 +622,7 @@ function drawTrips() {
   tb.innerHTML = trips.length ? '' : '<tr><td colspan="10" class="hint">Noch keine Fahrten (mind. 2 Messungen).</td></tr>';
   trips.slice(0, 100).forEach(t => {
     const tr = document.createElement('tr'); tr.className = 'click' + (selTrip?.id === t.id ? ' sel' : '');
-    tr.innerHTML = `<td>${dm(t.start)} ${hm(t.start)}${t.dev !== 'dieses Gerät' ? `<br><span class="hint">${t.dev}</span>` : ''}</td>` +
+    tr.innerHTML = `<td>${dm(t.start)} ${hm(t.start)}${t.dev !== 'dieses Gerät' ? `<span class="dev">${t.dev}</span>` : ''}</td>` +
       `<td>${route(t)}</td><td class="n">${dur(t.dur)}</td><td class="n">${t.moving ? fmt(t.km) : '–'}</td>` +
       `<td class="n">${t.n}</td><td class="n" style="color:${color(t.avgDown)}">${fmt(t.avgDown)}</td>` +
       `<td class="n">${fmt(t.medDown)}</td><td class="n">${fmt(t.avgUp)}</td>` +
@@ -566,6 +687,7 @@ function render() {
   computeTrips();
   const pts = filtered();
   $('src').innerHTML = statusChips(pts);
+  updateFilterBadge();
   const accMax = +$('fAcc').value, hiddenAcc = all.filter(p => p.lat != null && p.acc != null && p.acc > accMax).length;
   const filt = !selTrip && pts.length < all.length;   // bei gewählter Fahrt ist das gewollt
   $('hiddenMsg').hidden = !(all.length && filt);
@@ -578,11 +700,14 @@ function render() {
   if (rf) rf.onclick = e => { e.preventDefault(); $('fRange').value = 'all'; $('fAcc').value = '1e9'; $('fMove').value = 'all';
     ['fRange','fAcc','fMove'].forEach(id => localStorage.setItem('nm.dash.' + id, $(id).value)); render(); };
   const empty = all.length === 0;
-  $('emptyMsg').hidden = !empty; $('content').style.display = empty ? 'none' : '';
+  const loading = empty && !demo && NmSync.enabled() && $('fSrc').value !== 'local' && cloudMsg.startsWith('lädt');
+  $('emptyMsg').hidden = !empty || loading; $('loadMsg').hidden = !loading;
+  $('content').style.display = empty ? 'none' : '';
   if (empty) return;
   map.invalidateSize();
   drawKpis(pts); drawMap(pts); drawCharts(pts); drawWorst(pts); drawRecent(pts);
   drawTrips(); drawTripDetail();
+  mobileLayout();
 }
 ['fRange','fAcc','fMove','cell'].forEach(id => {
   const v = localStorage.getItem('nm.dash.' + id), def = $(id).value;

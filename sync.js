@@ -91,8 +91,13 @@
   const blobCache = new Map();
   async function pull() {
     const repo = get().repo;
-    const info = await gh(`/repos/${repo}`);
-    const tree = await gh(`/repos/${repo}/git/trees/${info.default_branch}?recursive=1`);
+    let tree;
+    try { tree = await gh(`/repos/${repo}/git/trees/main?recursive=1`); }   // spart eine Anfrage
+    catch (e) {
+      if (e.status !== 404) throw e;
+      const info = await gh(`/repos/${repo}`);
+      tree = await gh(`/repos/${repo}/git/trees/${info.default_branch}?recursive=1`);
+    }
     const files = tree.tree.filter(x => x.type === 'blob' && /^data\/[^/]+\/.+\.json$/.test(x.path));
     const out = [];
     for (let i = 0; i < files.length; i += 6) {           // max. 6 parallele Anfragen

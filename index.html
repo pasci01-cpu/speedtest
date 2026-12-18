@@ -13,10 +13,21 @@
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
+<script>
+// Update-Check: iOS (v.a. Home-Bildschirm-Apps) hält alte Versionen lange im Cache.
+// Ist eine neuere Version online, einmalig mit neuer URL laden (umgeht den Cache).
+const APP_VERSION = '20261218-1203';
+fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
+  if (j.v && j.v !== APP_VERSION && !sessionStorage.getItem('nm.upd.' + j.v)) {
+    sessionStorage.setItem('nm.upd.' + j.v, '1');
+    location.replace(location.pathname + '?v=' + j.v + location.hash);
+  }
+}).catch(() => {});
+</script>
 <title>Netzmesser</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="nperf.js"></script>
+<script src="nperf.js?v=20261218-1203"></script>
 <style>
   :root { --bg:#111827; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
   * { box-sizing: border-box; }
@@ -137,7 +148,7 @@
   </details>
 </div>
 
-<script src="sync.js"></script>
+<script src="sync.js?v=20261218-1203"></script>
 <script>
 const STORE_KEY = 'netzmesser.v1';
 const CF = 'https://speed.cloudflare.com';
