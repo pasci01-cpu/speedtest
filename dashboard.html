@@ -16,7 +16,7 @@
 // Update-Check: iOS hält Home-Bildschirm-Apps im Speicher und im Cache – beim Zurückkehren
 // läuft sonst die alte Seite einfach weiter. Darum beim Start UND bei jeder Rückkehr prüfen;
 // ist eine neuere Version online, einmalig mit neuer URL laden (umgeht den Cache).
-const APP_VERSION = '20261218-1410';
+const APP_VERSION = '20261222-1930';
 function checkUpdate() {
   if (window.nmRunning) return;                       // laufende Messung nie unterbrechen
   fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
@@ -33,9 +33,9 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkUpdate(); });
 <title>Netzmesser – Dashboard</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="nperf.js?v=20261218-1410"></script>
-<script src="sync.js?v=20261218-1410"></script>
-<script src="trips.js?v=20261218-1410"></script>
+<script src="nperf.js?v=20261222-1930"></script>
+<script src="sync.js?v=20261222-1930"></script>
+<script src="trips.js?v=20261222-1930"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   :root { --bg:#0b1220; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
@@ -110,6 +110,13 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkUpdate(); });
   .bar { display:inline-block; height:8px; border-radius:4px; vertical-align:middle; }
   .scroll { overflow-x:auto; }
   .mob { display:none; }
+  .note { display:inline-block; background:#312e81; color:#e0e7ff; border-radius:999px; padding:1px 9px;
+    font-size:12px; font-weight:600; margin-left:4px; vertical-align:1px; }
+  .note-btn { background:transparent; border:1px dashed #475569; color:#94a3b8; padding:1px 8px; font-size:11.5px;
+    border-radius:999px; margin-left:4px; vertical-align:1px; opacity:.55; transition:opacity .15s; }
+  .note-btn:hover { opacity:1; color:#fff; border-color:#94a3b8; }
+  tr:hover .note-btn { opacity:1; }
+  .trip-head h2 .note { font-size:13px; }
   #demo.demo-on { background:#b45309; border-color:#b45309; color:#fff; }
   button.chip.exit { cursor:pointer; background:#b45309; border-color:#b45309; color:#fff; font-weight:600; }
   .dev { display:block; font-size:12px; color:var(--mut); }
@@ -178,6 +185,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkUpdate(); });
     table.cards td.last { grid-column:1 / -1; order:99; }
     table.cards td.title { font-size:15px; font-weight:600; }
     table.cards td.hide { display:none; }
+    .note-btn { opacity:.8; }
     table.cards td.meta { font-size:12px; color:var(--mut); }
     table.cards td.meta .dev { display:inline; }
     table.cards td.meta .dev::before { content:' · '; }
@@ -359,11 +367,12 @@ function rebuild() {
     src !== 'local' ? `Cloud ${cloudPts.length}${cloudMsg ? ' (' + cloudMsg + ')' : ''}` : null,
     importPts.length ? `Import ${importPts.length}` : null].filter(Boolean).join(' · ');
 }
+let notes = NmSync.localNotes();
 async function loadCloud() {
   if (!NmSync.enabled()) { cloudMsg = 'kein Token'; return; }
   cloudMsg = 'lädt…'; render();
   try {
-    cloudPts = await NmSync.pull();
+    [cloudPts, notes] = await Promise.all([NmSync.pull(), NmSync.getNotes().catch(() => notes)]);
     cloudMsg = 'Stand ' + new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
   } catch (e) { cloudMsg = '❌ ' + e.message; }
 }
@@ -618,6 +627,30 @@ function computeTrips() {
   trips = NmTrips.detect(all.filter(p => p.t >= from), +$('tripGap').value * 60000);
   if (selTrip) selTrip = trips.find(t => t.id === selTrip.id) || trips.find(t => t.pts.some(p => p.t === selTrip.start)) || null;
 }
+// ---------- Notizen (Zusatz wie „Wohnzimmer") ----------
+// Gespeichert unter dem Zeitstempel einer Messung der Fahrt → bleibt erhalten, auch wenn sich
+// die Fahrt-Einteilung (Pausen-Einstellung) ändert.
+const esc = x => String(x).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+function noteKey(t) { return t.pts.map(p => String(p.t)).find(k => notes[k]) || String(t.start); }
+const tripNote = t => notes[noteKey(t)] || '';
+function noteHtml(t) {
+  const n = tripNote(t);
+  return (n ? ` <span class="note">🏷️ ${esc(n)}</span>` : '') +
+    ` <button class="note-btn" title="${n ? 'Zusatz bearbeiten' : 'Zusatz hinzufügen (z.B. Wohnzimmer)'}">${n ? '✏️' : '＋ Zusatz'}</button>`;
+}
+async function editNote(t) {
+  const old = tripNote(t);
+  const used = [...new Set(Object.values(notes))].slice(0, 6);
+  const text = prompt('Zusatz zu dieser Fahrt (z.B. Wohnzimmer, Küche, Büro).\nLeer lassen zum Löschen.' +
+    (used.length ? `\n\nBisher verwendet: ${used.join(', ')}` : ''), old);
+  if (text === null || text.trim() === old) return;
+  const key = noteKey(t);
+  const optimistic = { ...notes }; if (text.trim()) optimistic[key] = text.trim(); else delete optimistic[key];
+  notes = optimistic; render();                                   // sofort anzeigen
+  try { notes = await NmSync.saveNote(key, text.trim()); render(); }
+  catch (e) { alert('Zusatz nur auf diesem Gerät gespeichert – Cloud-Fehler: ' + e.message); }
+}
+
 function route(t) {
   const a = NmTrips.placeHtml(t.from?.lat, t.from?.lon), b = NmTrips.placeHtml(t.to?.lat, t.to?.lon);
   return t.moving ? `${a} → ${b}` : `${a} <span class="hint">(stationär)</span>`;
@@ -635,12 +668,13 @@ function drawTrips() {
   trips.slice(0, 100).forEach(t => {
     const tr = document.createElement('tr'); tr.className = 'click' + (selTrip?.id === t.id ? ' sel' : '');
     tr.innerHTML = `<td>${dm(t.start)} ${hm(t.start)}${t.dev !== 'dieses Gerät' ? `<span class="dev">${t.dev}</span>` : ''}</td>` +
-      `<td>${route(t)}</td><td class="n">${dur(t.dur)}</td><td class="n">${t.moving ? fmt(t.km) : '–'}</td>` +
+      `<td>${route(t)}${noteHtml(t)}</td><td class="n">${dur(t.dur)}</td><td class="n">${t.moving ? fmt(t.km) : '–'}</td>` +
       `<td class="n">${t.n}</td><td class="n" style="color:${color(t.avgDown)}">${fmt(t.avgDown)}</td>` +
       `<td class="n">${fmt(t.medDown)}</td><td class="n">${fmt(t.avgUp)}</td>` +
       `<td class="n">${t.holes.length ? `<b style="color:#f87171">${t.holes.length}</b> <span class="hint">(${dur(t.holeTime)})</span>` : '0'}</td>` +
       `<td>${qualityBar(t)}</td>`;
     tr.onclick = () => selectTrip(selTrip?.id === t.id ? null : t);
+    tr.querySelector('.note-btn').onclick = e => { e.stopPropagation(); editNote(t); };
     tb.appendChild(tr);
   });
   NmTrips.fillPlaces($('tripTbl'));
@@ -658,7 +692,8 @@ function drawTripDetail() {
   const t = selTrip;
   $('tripDetail').hidden = !t;
   if (!t) return;
-  $('tdTitle').innerHTML = `🚆 ${route(t)}`;
+  $('tdTitle').innerHTML = `🚆 ${route(t)}${noteHtml(t)}`;
+  $('tdTitle').querySelector('.note-btn').onclick = () => editNote(t);
   $('tdSub').textContent = `${dm(t.start)} ${hm(t.start)}–${hm(t.end)} · ${dur(t.dur)}` +
     (t.moving ? ` · ${fmt(t.km)} km · Ø ${fmt(t.km / (t.dur / 3600000), 0)} km/h` : '') +
     ` · ${t.n} Messungen (alle ${Math.round(t.step / 1000)} s)` + (t.dev !== 'dieses Gerät' ? ` · ${t.dev}` : '');

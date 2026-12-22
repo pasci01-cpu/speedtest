@@ -37,6 +37,8 @@ So sieht man auf einer Karte, wo das Netz (z.B. spusu / Salt) gut oder schlecht 
 - Detailansicht: Kennzahlen, Streckenprofil (Download entlang der km), Funklöcher mit Ort,
   Dauer und Länge; Karte zeigt die Strecke farbig mit nummerierten Funklöchern
 - Funkloch = aufeinanderfolgende Messungen mit Ausfall oder < 1 Mbit/s
+- **Zusatz pro Fahrt** (z.B. „Wohnzimmer", „Küche"): „＋ Zusatz" neben der Strecke; wird in `notes.json`
+  im Daten-Repo gespeichert und ist so auf allen Geräten sichtbar
 
 **nPerf-Überlagerung (beide Karten, unten links)**
 - nPerf-Netzabdeckung (2G–5G) oder -Download für Salt, Sunrise oder Swisscom über die Karte legen

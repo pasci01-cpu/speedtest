@@ -113,5 +113,40 @@
     return out;
   }
 
-  window.NmSync = { get, set, enabled, test, push, pull, pending, lastSync };
+  // ---------- Notizen zu Fahrten: notes.json = { "<Zeitstempel einer Messung>": "Wohnzimmer", … } ----------
+  const NOTES_PATH = 'notes.json', NOTES_KEY = 'nm.notes';
+  const localNotes = () => JSON.parse(localStorage.getItem(NOTES_KEY) || '{}');
+  async function readNotes() {
+    try {
+      const f = await gh(`/repos/${get().repo}/contents/${NOTES_PATH}`);
+      return { sha: f.sha, notes: JSON.parse(dec(f.content)) };
+    } catch (e) { if (e.status === 404) return { sha: null, notes: {} }; throw e; }
+  }
+  async function getNotes() {
+    if (!enabled()) return localNotes();
+    const { notes } = await readNotes();
+    localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+    return notes;
+  }
+  // text leer = Notiz löschen. Immer frisch lesen und nur diesen Eintrag ändern (andere Geräte bleiben erhalten).
+  async function saveNote(key, text) {
+    const apply = n => { if (text) n[key] = text; else delete n[key]; return n; };
+    localStorage.setItem(NOTES_KEY, JSON.stringify(apply(localNotes())));
+    if (!enabled()) return localNotes();
+    for (let attempt = 0; ; attempt++) {
+      const { sha, notes } = await readNotes();
+      apply(notes);
+      try {
+        await gh(`/repos/${get().repo}/contents/${NOTES_PATH}`, { method: 'PUT', body: JSON.stringify({
+          message: `Notiz: ${text || '(gelöscht)'}`, content: enc(JSON.stringify(notes, null, 1)), ...(sha ? { sha } : {}) }) });
+        localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
+        return notes;
+      } catch (e) {
+        if ((e.status === 409 || e.status === 422) && attempt < 3) { await new Promise(r => setTimeout(r, 600)); continue; }
+        throw e;
+      }
+    }
+  }
+
+  window.NmSync = { get, set, enabled, test, push, pull, pending, lastSync, getNotes, saveNote, localNotes };
 })();

@@ -17,7 +17,7 @@
 // Update-Check: iOS hält Home-Bildschirm-Apps im Speicher und im Cache – beim Zurückkehren
 // läuft sonst die alte Seite einfach weiter. Darum beim Start UND bei jeder Rückkehr prüfen;
 // ist eine neuere Version online, einmalig mit neuer URL laden (umgeht den Cache).
-const APP_VERSION = '20261218-1410';
+const APP_VERSION = '20261222-1930';
 function checkUpdate() {
   if (window.nmRunning) return;                       // laufende Messung nie unterbrechen
   fetch('version.json?' + Date.now(), { cache: 'no-store' }).then(r => r.json()).then(j => {
@@ -34,7 +34,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkUpdate(); });
 <title>Netzmesser</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="nperf.js?v=20261218-1410"></script>
+<script src="nperf.js?v=20261222-1930"></script>
 <style>
   :root { --bg:#111827; --panel:#1f2937; --fg:#f9fafb; --mut:#9ca3af; --acc:#3b82f6; }
   * { box-sizing: border-box; }
@@ -156,7 +156,7 @@ window.addEventListener('pageshow', e => { if (e.persisted) checkUpdate(); });
   </details>
 </div>
 
-<script src="sync.js?v=20261218-1410"></script>
+<script src="sync.js?v=20261222-1930"></script>
 <script>
 const STORE_KEY = 'netzmesser.v1';
 const CF = 'https://speed.cloudflare.com';
